@@ -27,3 +27,5 @@ Lecciones que valen más allá de una versión. Cada una nombra dónde se aprend
 11. Windows no habla UTF-8 por defecto: todo lo que vuelve al host se escribe en UTF-8 explícito (1.7.1).
 12. Un hook declarado a mano en `~/.codex/hooks.json` que apunta a un clon borrado falla en silencio en cada tool.
     La vigilancia revisa que cada script de hook exista (2026-11-21).
+
+13. Una excepción por ruta se mide con el mismo alcance que el resto de la protección. Si un hook compara solo con la raíz de la sesión, un worktree hermano queda "fuera del proyecto" para él y bloquea escrituras normales (1.8.1).
