@@ -1,8 +1,110 @@
 // cli/cli.ts
 import { readFileSync } from "node:fs";
 
+// hooks/limits.ts
+var DEFAULT_LIMIT = {
+  warnPercent: 90,
+  wrapPercent: 98,
+  resumeMaxHours: 5,
+  stopAgentsMinutes: 5,
+  autoResume: true
+};
+function parseLimitConfig(raw) {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const num = (v, d, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : d;
+  const warn = num(o.warnPercent, DEFAULT_LIMIT.warnPercent, 1, 100);
+  const wrap = num(o.wrapPercent, DEFAULT_LIMIT.wrapPercent, 1, 100);
+  return {
+    warnPercent: Math.min(warn, wrap),
+    wrapPercent: wrap,
+    resumeMaxHours: num(o.resumeMaxHours, DEFAULT_LIMIT.resumeMaxHours, 0, 24 * 31),
+    stopAgentsMinutes: num(o.stopAgentsMinutes, DEFAULT_LIMIT.stopAgentsMinutes, 0, 600),
+    autoResume: typeof o.autoResume === "boolean" ? o.autoResume : DEFAULT_LIMIT.autoResume
+  };
+}
+var PACE_WINDOW_MS = 30 * 60000;
+var windowKey = (w) => `${w.kind}@${w.resetsAt ?? ""}`;
+function hottest(windows) {
+  return [...windows].sort((a, b) => b.percentUsed - a.percentUsed)[0] ?? null;
+}
+function levelOf(w, c) {
+  if (!w)
+    return "ok";
+  if (w.percentUsed >= c.wrapPercent)
+    return "wrap";
+  return w.percentUsed >= c.warnPercent ? "warn" : "ok";
+}
+function resetIn(w, now) {
+  const at = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+function span(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor(m % 1440 / 60);
+  if (d)
+    return `${d}d ${h}h`;
+  if (h)
+    return `${h}h ${m % 60}m`;
+  return `${m}m`;
+}
+var NAME = { five_hour: "de 5 horas", seven_day: "semanal", spend_limit: "de gasto" };
+var limitName = (kind) => NAME[kind] ?? kind;
+function warnText(w, now) {
+  const reset = resetIn(w, now);
+  return `[session-handoff] Límite ${limitName(w.kind)} al ${w.percentUsed} %${reset === null ? "" : ` · se reinicia en ${span(reset)}`}.`;
+}
+function wrapText(i) {
+  const reset = resetIn(i.window, i.now);
+  const lines = [
+    `[session-handoff] Límite ${limitName(i.window.kind)} al ${i.window.percentUsed} %` + (i.minutes === null ? "" : ` (unos ${Math.max(1, Math.round(i.minutes))} min de cuota a este ritmo)`) + (reset === null ? "" : `; se reinicia en ${span(reset)}`) + ". Cierra el trabajo AHORA para que la próxima sesión retome barata:"
+  ];
+  if (i.work)
+    lines.push(`1. Actualiza PROGRESS.md de ${i.work}: Done con los hashes, Current, Remaining y un Next step concreto, que ` + "sirva de prompt para retomar en frío (archivo, comando o test exacto). Anota en NOTES.md lo que no cabe.");
+  else
+    lines.push(`1. Esta sesión no tiene handoff: crea ${i.base}/<trabajo>/ (PROGRESS.md con Status, Phase, Done, Current, ` + `Remaining, ETA y Next step; DECISIONS.md; NOTES.md) y escribe su nombre en ${i.base}/.sessions/${i.session}. ` + "Sin handoff la sesión no se compacta y retomar cuesta todo el contexto.");
+  const list = i.agents.map((a) => `${a.description || "sin descripción"} (${a.id})`).join(", ");
+  if (i.advice === "stop")
+    lines.push(`2. Subagentes en curso: ${list}. La cuota no alcanza para esperarlos: detenlos con TaskStop y anota en ` + "NOTES.md qué hacía cada uno, para relanzarlos al retomar.");
+  else if (i.advice === "wait")
+    lines.push(`2. Subagentes en curso: ${list}. La cuota alcanza para esperarlos: pon \`Phase: external-wait\`, cierra el ` + "turno y anota su resultado en PROGRESS.md cuando lleguen sus avisos.");
+  const resume = i.resumeAt !== null ? `retoma sola en ${span(i.resumeAt - i.now)}, tras el reinicio.` : "el usuario retoma cuando se reinicie el límite.";
+  lines.push(`${i.advice ? 3 : 2}. Termina el turno sin empezar otro paso. ` + (i.compacts ? `El plugin compacta la sesión desde el handoff (sin resumen del modelo) al cerrar el turno; ${resume}` : resume.charAt(0).toUpperCase() + resume.slice(1)));
+  return lines.join(`
+`);
+}
+function codexWindows(rollout) {
+  const at = rollout.lastIndexOf('"rate_limits"');
+  if (at < 0)
+    return [];
+  const start = rollout.lastIndexOf(`
+`, at) + 1;
+  const end = rollout.indexOf(`
+`, at);
+  let limits;
+  try {
+    const line = JSON.parse(rollout.slice(start, end < 0 ? undefined : end));
+    limits = line.payload?.rate_limits;
+  } catch {
+    return [];
+  }
+  if (!limits || typeof limits !== "object")
+    return [];
+  const out = [];
+  for (const key of ["primary", "secondary"]) {
+    const w = limits[key];
+    if (!w || typeof w.used_percent !== "number")
+      continue;
+    const minutes = typeof w.window_minutes === "number" ? w.window_minutes : 0;
+    const kind = minutes === 300 ? "five_hour" : minutes === 10080 ? "seven_day" : `${minutes}_minutes`;
+    const resetsAt = typeof w.resets_at === "number" ? new Date(w.resets_at * 1000).toISOString() : undefined;
+    out.push(resetsAt ? { kind, percentUsed: w.used_percent, resetsAt } : { kind, percentUsed: w.used_percent });
+  }
+  return out;
+}
+
 // hooks/handoff.ts
-var VERSION = "0.5.5";
+var VERSION = "0.6.0";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -50,7 +152,8 @@ function parseConfig(text) {
     decisionsDir: str(raw.decisionsDir),
     pendingDir: str(raw.pendingDir),
     closing: str(raw.closing),
-    phases
+    phases,
+    usageLimit: parseLimitConfig(raw.usageLimit)
   };
 }
 function progressFields(text) {
@@ -364,6 +467,8 @@ var emptyState = (session, host) => ({
   lastStopAt: null,
   pendingCommits: [],
   compacted: false,
+  limitWarned: [],
+  limitWrap: null,
   updatedAt: 0
 });
 async function loadState(io, store, session, host) {
@@ -400,6 +505,7 @@ var TERMS = {
 var PROGRESS_PATH = /(?:^|\/)tmp\/handoff\/[^/]+\/PROGRESS\.md$/;
 var CODEX_BUDGET = 8000;
 var REMINDER_MAX = 600;
+var ROLLOUT_TAIL = 512 * 1024;
 async function here(c) {
   const place = await placeOf(c.io, c.cwd);
   return { place, state: await loadState(c.io, place.store, c.session, c.host) };
@@ -453,15 +559,68 @@ async function missingCommits(c, h, work, extra) {
   await saveState(c.io, h.place.store, h.state, c.now);
   return missing;
 }
+async function limitNote(c, h) {
+  if (c.host !== "codex" || !c.transcript || !c.io.tail)
+    return null;
+  const top = hottest(codexWindows(await c.io.tail(c.transcript, ROLLOUT_TAIL).catch(() => null) ?? ""));
+  const config = (await configOf(c.io, h.place.root)).usageLimit;
+  const level = levelOf(top, config);
+  if (h.state.limitWrap && (!top || windowKey(top) !== h.state.limitWrap.key || level !== "wrap"))
+    h.state.limitWrap = null;
+  if (!top || level === "ok")
+    return null;
+  const key = windowKey(top);
+  const now = c.now ?? Date.now();
+  if (level === "wrap" && !h.state.limitWrap) {
+    const work = await currentWork(c.io, h.place, c.session);
+    h.state.limitWrap = { key, progress: work ? await progressOf(c.io, h.place, work) : null, told: false, held: false };
+    await logEvent(c.io, h.place.store, { event: "limit.wrap", host: c.host, session: c.session, key, percent: top.percentUsed });
+  }
+  const wrap = h.state.limitWrap;
+  if (wrap && !wrap.told) {
+    wrap.told = true;
+    if (!h.state.limitWarned.includes(key))
+      h.state.limitWarned = [...h.state.limitWarned, key].slice(-10);
+    await saveState(c.io, h.place.store, h.state, c.now);
+    await logEvent(c.io, h.place.store, { event: "limit.told", host: c.host, session: c.session, key });
+    return wrapText({
+      window: top,
+      now,
+      minutes: null,
+      work: await currentWork(c.io, h.place, c.session),
+      base: handoffDir(h.place.store),
+      session: c.session,
+      agents: [],
+      advice: null,
+      resumeAt: null,
+      compacts: false
+    });
+  }
+  if (h.state.limitWarned.includes(key)) {
+    await saveState(c.io, h.place.store, h.state, c.now);
+    return null;
+  }
+  h.state.limitWarned = [...h.state.limitWarned, key].slice(-10);
+  await saveState(c.io, h.place.store, h.state, c.now);
+  await logEvent(c.io, h.place.store, { event: "limit.warn", host: c.host, session: c.session, key, percent: top.percentUsed });
+  return warnText(top, now);
+}
+var joined = (...texts) => texts.filter(Boolean).join(`
+`) || null;
 async function prompt(c) {
   const h = await here(c);
+  const note = await limitNote(c, h);
   const work = await currentWork(c.io, h.place, c.session);
   if (!work)
-    return null;
-  return pendingText(work, await missingCommits(c, h, work, []));
+    return note;
+  return joined(pendingText(work, await missingCommits(c, h, work, [])), note);
 }
 async function postTool(c) {
   const h = await here(c);
+  const note = await limitNote(c, h);
+  return joined(await afterTool(c, h), note);
+}
+async function afterTool(c, h) {
   const work = await currentWork(c.io, h.place, c.session);
   if (c.event.tool === "shell") {
     if (!work || !isCommit(c.event.command))
@@ -510,10 +669,30 @@ async function stop(c) {
   await saveState(c.io, h.place.store, h.state, c.now);
   return answer;
 }
+async function limitStop(c, h, work) {
+  const note = await limitNote(c, h);
+  const wrap = h.state.limitWrap;
+  if (!wrap)
+    return note;
+  if (note) {
+    wrap.held = true;
+    return note;
+  }
+  const unchanged = work ? await progressOf(c.io, h.place, work) === wrap.progress : true;
+  if (!wrap.held && unchanged) {
+    wrap.held = true;
+    await logEvent(c.io, h.place.store, { event: "limit.hold", host: c.host, session: c.session, work });
+    return work ? `[session-handoff] Límite de uso: PROGRESS.md de ${work} no cambió desde el aviso. Deja Done, Current y un ` + "Next step que sirva de prompt para retomar en frío, y termina el turno sin empezar otro paso." : `[session-handoff] Límite de uso: crea el handoff de esta sesión (${handoffDir(h.place.store)}/<trabajo>/ y ` + `.sessions/${c.session}) con el Next step para retomar, y termina el turno.`;
+  }
+  await logEvent(c.io, h.place.store, { event: "stop.release", host: c.host, session: c.session, reason: "usage-limit" });
+  return "release";
+}
 async function stopAnswer(c, h) {
   const work = await currentWork(c.io, h.place, c.session);
-  if (!work)
-    return null;
+  if (!work) {
+    const limit = await limitStop(c, h, null);
+    return limit === "release" ? null : limit;
+  }
   const progress = await progressOf(c.io, h.place, work);
   let notes = null;
   let landed = [];
@@ -531,6 +710,11 @@ async function stopAnswer(c, h) {
     return [notes, reminder].filter(Boolean).join(`
 `);
   }
+  const limit = await limitStop(c, h, work);
+  if (limit === "release")
+    return null;
+  if (limit)
+    return limit;
   const owner = await takenOverBy(c.io, h.place, c.session, work);
   if (owner) {
     await logEvent(c.io, h.place.store, { event: "stop.release", host: c.host, session: c.session, reason: "handed-off", owner });
@@ -568,7 +752,7 @@ function patchPaths(text) {
   return [...text.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim());
 }
 async function handle(host, event, raw, io) {
-  const base = host === "codex" ? { io, host, session: str(raw.session_id), cwd: str(raw.cwd) } : { io, host, session: str(raw.conversationId), cwd: str(raw.cwd) || str(raw.workspacePaths?.[0]) };
+  const base = host === "codex" ? { io, host, session: str(raw.session_id), cwd: str(raw.cwd), transcript: str(raw.transcript_path) } : { io, host, session: str(raw.conversationId), cwd: str(raw.cwd) || str(raw.workspacePaths?.[0]) };
   const subagent = host === "codex" && Boolean(raw.agent_id);
   switch (event) {
     case "session-start": {
@@ -640,6 +824,20 @@ var nodeIo = {
       kind: e.isDirectory() ? "dir" : "file",
       mtimeMs: (await fs.stat(path.join(dir, e.name)).catch(() => null))?.mtimeMs
     })));
+  },
+  tail: async (file, bytes) => {
+    const handle = await fs.open(file, "r").catch(() => null);
+    if (!handle)
+      return null;
+    try {
+      const { size } = await handle.stat();
+      const length = Math.min(size, bytes);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer, 0, length, size - length);
+      return buffer.toString("utf8");
+    } finally {
+      await handle.close();
+    }
   },
   git: (cwd, args) => new Promise((resolve) => {
     execFile("git", args, { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true }, (error, stdout) => resolve(error ? "" : String(stdout).trim()));

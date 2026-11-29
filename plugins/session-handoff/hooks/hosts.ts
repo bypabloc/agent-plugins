@@ -18,7 +18,7 @@ export function patchPaths(text: string): string[] {
 
 export async function handle(host: SubprocessHost, event: HostEvent, raw: Raw, io: Io): Promise<string> {
   const base = host === 'codex'
-    ? { io, host, session: str(raw.session_id), cwd: str(raw.cwd) }
+    ? { io, host, session: str(raw.session_id), cwd: str(raw.cwd), transcript: str(raw.transcript_path) }
     : { io, host, session: str(raw.conversationId), cwd: str(raw.cwd) || str((raw.workspacePaths as unknown[])?.[0]) } // fmt: skip
   const subagent = host === 'codex' && Boolean(raw.agent_id)
   switch (event) {
