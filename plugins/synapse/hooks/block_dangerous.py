@@ -112,6 +112,11 @@ LAYA_POLICY_FILE = MODELS_DIR / "laya-block-dangerous.json"
 LAYA_MODEL = "english"  # el delta existe solo sobre este checkpoint: el router no debe elegir el multilingüe
 LFS_POINTER_PREFIX = b"version https://git-lfs"
 
+# nc/ncat como comando (inicio, tras ; & | ( o una comilla de bash -c). El patrón de CATASTROPHIC_PATTERNS conserva su
+# texto (el golden lo imprime); este filtro descarta la palabra "nc" dentro de código o texto (visto en la traza real).
+NETCAT_PATTERN = r"\bn(c|cat)\b.*\s-(e|c)\s"
+NETCAT_COMMAND_RE = re.compile(r"(^|[;&|(\n'\"]|\b(sudo|exec|then|do)\s)\s*n(c|cat)(?=\s)[^;&|\n]*\s-(e|c)\s")
+
 CATASTROPHIC_PATTERNS = [
     r"rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+/(\s|\*|$)",
     r"rm\s+-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*\s+/(\s|\*|$)",
@@ -257,6 +262,37 @@ GIT_WRITING_SUBCMDS = {
 }
 
 
+# Formas de solo lectura de subcomandos que pueden escribir: `git -C ../otro remote -v` o `branch --show-current`
+# solo consultan (en la traza real, 9 bloqueos por leer el estado de otro repo con -C).
+GIT_LIST_FLAGS = {
+    "remote": {"-v", "--verbose", "get-url", "show"},
+    "branch": {"--show-current", "--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--contains",
+               "--merged", "--no-merged", "--points-at", "--format"},
+    "tag": {"-l", "--list", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged", "-n", "--sort",
+            "--format"},
+    "config": {"--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope"},
+    "stash": {"list", "show"},
+    "worktree": {"list"},
+    "submodule": {"status", "summary"},
+    "notes": {"list", "show"},
+}
+
+
+def git_reads_only(sub: str, args: list[str]) -> bool:
+    """True si el subcomando de git, con estos argumentos, solo lista o consulta (remote -v, branch sin nombre)."""
+    flags = GIT_LIST_FLAGS.get(sub)
+    if flags is None:
+        return False
+    words = [a.split("=", 1)[0] for a in args]
+    if sub in {"remote", "stash", "worktree", "submodule", "notes"}:
+        return not words or words[0] in flags or (sub == "remote" and words[0] in {"-v", "--verbose"})
+    if sub == "config":
+        return any(w in flags for w in words)
+    positional = [a for a in args if not a.startswith("-")]
+    # branch/tag sin nombre (o con un flag de listado y su patrón) solo listan
+    return not positional or any(w in flags for w in words)
+
+
 def git_write_targets(subcmd: str) -> list[str]:
     """Directorios que un git escribe: destino de clone/init y -C / --git-dir / --work-tree con un subcomando que
     escribe. Brecha del 2026-11-20: `git clone url ../x` y `git -C ../x remote set-url` no se bloqueaban."""
@@ -288,7 +324,7 @@ def git_write_targets(subcmd: str) -> list[str]:
     if i >= len(tokens):
         return []
     sub, rest = tokens[i], [t for t in tokens[i + 1 :] if not t.startswith("-")]
-    targets = dirs if sub in GIT_WRITING_SUBCMDS else []
+    targets = dirs if sub in GIT_WRITING_SUBCMDS and not git_reads_only(sub, tokens[i + 1 :]) else []
     if sub == "clone" and len(rest) >= 2:
         targets.append(rest[1])
     elif sub == "init" and rest:
@@ -311,6 +347,12 @@ AGENT_WRAPPERS = {
 UNSAFE_AGENT_FLAGS_RE = re.compile(r"--dangerously-[\w-]+|--yolo\b|--full-auto\b")
 # Con estos flags el CLI imprime su ayuda o versión y sale: no corre ningún agente (visto en Codex: `codex exec --help`)
 AGENT_INFO_FLAGS = {"--help", "-h", "--version", "-V"}
+# Modos en que el otro agente no escribe ni ejecuta: sandbox de solo lectura (Codex) o modo plan (Claude, Antigravity)
+AGENT_READ_ONLY_RE = {
+    "codex": re.compile(r"(\s(-s|--sandbox)[=\s]+read-only\b)"),
+    "claude": re.compile(r"\s--permission-mode[=\s]+plan\b"),
+    "agy": re.compile(r"\s--mode[=\s]+plan\b"),
+}
 # Windows (PowerShell / cmd): mínimo determinista; la cobertura completa es el spec 002 (T-28)
 WINDOWS_DISK_RE = re.compile(r"(?i)\b(Format-Volume|Clear-Disk|diskpart)\b|(^|[;&|]\s*)format\s+[a-z]:")
 WINDOWS_REMOTE_FETCH_RE = re.compile(r"(?i)\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile)\b")
@@ -336,6 +378,8 @@ def agent_wrapper(command: str) -> tuple[str, str] | None:
                 continue
             if UNSAFE_AGENT_FLAGS_RE.search(sc):
                 return "block", f"'{name}' sin sus protecciones ({UNSAFE_AGENT_FLAGS_RE.search(sc).group(0)})"
+            if name in AGENT_READ_ONLY_RE and AGENT_READ_ONLY_RE[name].search(sc):
+                continue
             return "ask", f"'{name}' en modo no interactivo: ese agente corre sin los guardrails de esta sesión"
     return None
 
@@ -471,6 +515,12 @@ READ_ONLY_CMDS = {
     "sha1sum", "sha256sum", "hexdump", "xxd", "od", "strings", "sleep", "cd", "seq", "id", "whoami", "uname",
     "hostname", "nproc", "free", "uptime", "ps", "pgrep", "fi", "done", "esac",
 }  # sin less/more (pueden abrir una shell) ni set (set +o history desactiva el historial)
+# Cmdlets de PowerShell que solo leen o dan formato (sin Where-Object/ForEach-Object: ejecutan bloques de código)
+READ_ONLY_PS_CMDLETS = {
+    "get-item", "get-childitem", "get-content", "get-location", "test-path", "resolve-path", "get-itemproperty",
+    "format-list", "format-table", "select-object", "select-string", "measure-object", "sort-object",
+    "out-string", "write-output", "gi", "gci", "gc", "gl",
+}
 GIT_READ_SUBCMDS = {
     "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "grep", "describe",
     "shortlog", "cat-file", "merge-base", "name-rev", "check-ignore", "rev-list", "whatchanged",
@@ -547,7 +597,7 @@ def is_read_only(command: str, cwd: str | None = None, roots: tuple[str, ...] = 
         elif cmd in {"awk", "gawk", "mawk"}:
             if AWK_SIDE_EFFECT_RE.search(" ".join(t for t in tokens[1:] if not t.startswith("-"))):
                 return False
-        elif cmd not in READ_ONLY_CMDS:
+        elif cmd not in READ_ONLY_CMDS and cmd.lower() not in READ_ONLY_PS_CMDLETS:
             return False
     return True
 
@@ -1057,7 +1107,7 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
 
     # 1. Patrones universalmente catastróficos
     for pat in CATASTROPHIC_PATTERNS:
-        if re.search(pat, command):
+        if re.search(pat, command) and (pat != NETCAT_PATTERN or NETCAT_COMMAND_RE.search(command)):
             log_step("regex.catastrophic", result="match", pattern=pat)
             _block(f"Comando catalogado como catastrófico/destructivo (patrón de alta criticidad: {pat}).\nComando recibido: {command}",
                    command, "regex.catastrophic", {"pattern": pat})

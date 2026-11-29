@@ -98,6 +98,15 @@ Claude Code invoca los scripts en `hooks/` pasando una carga útil JSON vía `st
    - Código de salida: `2`
    - Salida estándar de error (`stderr`): Razón técnica del bloqueo. Claude Code aborta la llamada a la herramienta e informa al usuario.
 
+### 3.0 "No volver a preguntar" (mod de Claude Code)
+
+- Claude Code ignora las reglas que la persona guarda en el diálogo mientras un hook `PreToolUse` siga pidiendo
+  confirmación. `hooks/register.ts` (declarado en `hooks/hooks.json` bajo `modules`) se engancha en `tool.check`.
+  Ante un `ask` de Synapse, consulta `$.tool.check` (sin hooks clásicos) y devuelve `allow` solo si una regla
+  (`rule`) de la sesión, del proyecto o del usuario lo permite.
+- Solo convierte `ask`: un bloqueo llega como `deny` y no pasa. Un permiso que viene solo del modo no cuenta.
+- Pruebas: `claude plugin test .` (`hooks/register.test.ts`). La salida de los hooks de Python y el golden no cambian.
+
 ### 3.1 Otros Agentes (spec 001)
 
 - **Claude Code** sigue usando un script por hook (`hooks/hooks.json`) y su salida no cambia: `tests/golden/claude-1.6.1.json` la fija byte a byte.

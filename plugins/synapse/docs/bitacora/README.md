@@ -15,6 +15,7 @@ la historia previa al monorepo; desde 1.7.1 son del monorepo.
 
 | Versión | Fecha | Commit | Resumen |
 | :--- | :--- | :--- | :--- |
+| [1.8.0](versiones/1.8.0.md) | 2026-11-28 | — | Respeta "no volver a preguntar" en los ask; quita los falsos positivos del histórico (git -C de lectura, patrones de grep, agentes en solo lectura, rutas de Windows, contraseñas de prueba) |
 | [1.7.2](versiones/1.7.2.md) | 2026-11-21 | — | Synapse corre en Claude Code en Windows (sin `python3` de la tienda); `codex exec --help` no pide confirmación |
 | [1.7.1](versiones/1.7.1.md) | 2026-11-21 | `bb08bf7` | Codex no se detiene por una regla `.md` y deja de mostrar mojibake en Windows |
 | [1.7.0](versiones/1.7.0.md) | 2026-11-20 | `d6d09a7` | Núcleo multi-agente con adaptadores de Codex, Antigravity y OpenCode; golden 1.6.1 idéntico |

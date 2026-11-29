@@ -514,9 +514,17 @@ def run_main(main: Any) -> None:
         record_audit_log("ALLOW", _TRACE.get("hook", "hook"), _TRACE.get("tool", ""), rule="exit.early", reason="Sin nada que evaluar")
 
 
+GIT_BASH_DRIVE_RE = re.compile(r"^/([A-Za-z])(/|$)")
+
+
 def resolve_path(path: str, cwd: str) -> str:
-    """Normaliza y resuelve una ruta contra el directorio de trabajo."""
+    """Normaliza y resuelve una ruta contra el directorio de trabajo.
+
+    En Windows, Git Bash escribe D:\\x como /d/x: sin traducirla, la ruta caía fuera del proyecto (\\d\\x).
+    """
     try:
+        if os.name == "nt":
+            path = GIT_BASH_DRIVE_RE.sub(lambda m: f"{m.group(1).upper()}:/", path, count=1)
         p = Path(os.path.expandvars(path)).expanduser()
         if not p.is_absolute():
             p = Path(cwd) / p
@@ -527,9 +535,10 @@ def resolve_path(path: str, cwd: str) -> str:
 
 def is_system_tmp(path: str, cwd: str) -> bool:
     """Detecta si la ruta apunta a /tmp del sistema operativo fuera del scratchpad de sesión."""
-    resolved = resolve_path(path, cwd)
-    if resolved == "/tmp" or resolved.startswith("/tmp/"):
-        return not bool(SCRATCHPAD_RE.match(resolved))
+    # En Windows /tmp/x no es absoluta (no tiene unidad) y se resolvería contra el proyecto: cuenta la ruta recibida
+    for candidate in (path.replace("\\", "/"), resolve_path(path, cwd).replace(os.sep, "/")):
+        if candidate == "/tmp" or candidate.startswith("/tmp/"):
+            return not bool(SCRATCHPAD_RE.match(candidate))
     return False
 
 
@@ -659,8 +668,8 @@ def is_disposable_target(path: str, cwd: str) -> bool:
     resolved = resolve_path(path, cwd)
     p = Path(resolved)
 
-    # 1. Carpeta tmp local del proyecto
-    if TMP_SEGMENT_RE.search(resolved):
+    # 1. Carpeta tmp local del proyecto (en Windows la ruta resuelta trae \: D:\repo\tmp\x)
+    if TMP_SEGMENT_RE.search(resolved.replace(os.sep, "/")):
         return True
 
     # 2. Scratchpad de sesión

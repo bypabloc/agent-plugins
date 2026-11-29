@@ -97,6 +97,8 @@ jobs:
       - run: python -m pytest -q scripts/tests
       - run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
       - run: claude plugin validate --strict plugins/synapse
+      # El mod de Synapse (hooks/register.ts, "no volver a preguntar") importa claude-code/testing
+      - run: claude plugin test plugins/synapse
       - run: claude plugin validate --strict plugins/session-handoff
       - run: claude plugin validate --strict plugins/spanish-latam-style
       - run: claude plugin validate --strict .
