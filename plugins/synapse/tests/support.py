@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -107,9 +108,21 @@ def assert_case(result: HookResult, case: dict) -> None:
         assert case["expected_in_stderr"].lower() in result.stderr.lower(), result.stderr
 
 
+def remove_tree(path: Path) -> None:
+    """Borra un árbol de git. En Windows los objetos de .git son de solo lectura: sin quitarles ese atributo,
+    rmtree falla en silencio y la siguiente corrida no puede recrear el repo."""
+
+    def _force(func, target, _exc):
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+
+    if path.exists():
+        shutil.rmtree(path, onerror=_force)
+
+
 def make_git_repo(name: str, tracked: dict[str, str], untracked: dict[str, str]) -> Path:
     repo = GIT_REPOS_DIR / name
-    shutil.rmtree(repo, ignore_errors=True)
+    remove_tree(repo)
     repo.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     for files, add in ((tracked, True), (untracked, False)):
