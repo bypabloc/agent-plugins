@@ -196,3 +196,59 @@ describe('real fixtures', () => {
     })
   }
 })
+
+describe('límite de uso (Codex)', () => {
+  const ROLLOUT = '/codex/sessions/rollout-1.jsonl'
+  const event = (primary: number, resets = 1_795_543_805) =>
+    JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', rate_limits: {
+      primary: { used_percent: primary, window_minutes: 300, resets_at: resets },
+      secondary: { used_percent: 31, window_minutes: 10080, resets_at: 1_796_040_520 } } } }) // fmt: skip
+  const withTail = (files: Record<string, string>): Io => ({ ...memoryIo(files), tail: async p => files[p] ?? null })
+  const codex = (io: Io) => ({ ...ctx(io), transcript: ROLLOUT, now: 1_795_540_000_000 })
+  const shell = { tool: 'shell' as const, command: 'ls', output: '' }
+
+  test('avisa una vez al 90 % y al 98 % pide el cierre sin prometer compactar; Stop retiene una vez y suelta', async () => {
+    const files = boundWorld(PENDING, { [ROLLOUT]: event(91) })
+    const io = withTail(files)
+    expect(await actions.postTool({ ...codex(io), event: shell })).toContain('Límite de 5 horas al 91 %')
+    expect(await actions.postTool({ ...codex(io), event: shell })).toBeNull()
+    files[ROLLOUT] += `\n${event(98)}\n`
+    const told = await actions.postTool({ ...codex(io), event: shell })
+    expect(told).toContain('Límite de 5 horas al 98 %')
+    expect(told).toContain('PROGRESS.md de 012-x')
+    expect(told).toContain('El usuario retoma')
+    expect(told).not.toContain('El plugin compacta')
+    const held = await actions.stop({ ...codex(io), active: false, turn: 't1' })
+    expect(held).toContain('no cambió desde el aviso')
+    // The pending Next step does not hold the turn: the limit lets it end.
+    expect(await actions.stop({ ...codex(io), active: false, turn: 't2', now: 1_795_540_100_000 })).toBeNull()
+    expect(files[`${ROOT}/tmp/handoff/.log/events.jsonl`]).toContain('"reason":"usage-limit"')
+  })
+
+  test('sin handoff, al 98 % el primer Stop pide crearlo y el siguiente suelta', async () => {
+    const files: Record<string, string> = { [ROLLOUT]: event(99) }
+    const io = withTail(files)
+    expect(await actions.stop({ ...codex(io), active: false, turn: 't1' })).toContain(`.sessions/${SESSION}`)
+    expect(await actions.stop({ ...codex(io), active: false, turn: 't2', now: 1_795_540_100_000 })).toBeNull()
+  })
+
+  test('tras el reinicio del límite el Stop vuelve a pedir el Next step', async () => {
+    const files = boundWorld(PENDING, { [ROLLOUT]: event(98) })
+    const io = withTail(files)
+    await actions.postTool({ ...codex(io), event: shell })
+    files[ROLLOUT] += `\n${event(2, 1_795_561_805)}\n`
+    expect(await actions.stop({ ...codex(io), active: false, turn: 't1' })).toContain('no terminó')
+  })
+
+  test('sin transcript_path (Antigravity) no hay aviso de límite', async () => {
+    const io = withTail(boundWorld(PENDING, { [ROLLOUT]: event(99) }))
+    expect(await actions.postTool({ ...ctx(io, 'antigravity'), event: shell })).toBeNull()
+  })
+
+  test('handle de Codex lee transcript_path del stdin', async () => {
+    const files = boundWorld(PENDING, { [ROLLOUT]: event(99) })
+    const out = await handle('codex', 'post-tool', { session_id: SESSION, cwd: ROOT, transcript_path: ROLLOUT,
+      tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: '' }, withTail(files)) // fmt: skip
+    expect(JSON.parse(out).hookSpecificOutput.additionalContext).toContain('Límite de 5 horas al 99 %')
+  })
+})

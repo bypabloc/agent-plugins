@@ -7,6 +7,7 @@ import {
   askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, isCommit, longText,
   missingHashes, pendingText, progressFields, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
+import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
   activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, progressOf,
@@ -20,7 +21,10 @@ export const CODEX_BUDGET = 8000
 /** Antigravity's per-invocation reminder: an ephemeral message, so repeating it does not pile up tokens. */
 export const REMINDER_MAX = 600
 
-type Ctx = { io: Io; host: Host; session: string; cwd: string; now?: number }
+type Ctx = { io: Io; host: Host; session: string; cwd: string; now?: number; transcript?: string }
+
+/** How much of Codex's rollout is read for its last `rate_limits`: a token_count event comes after every response. */
+export const ROLLOUT_TAIL = 512 * 1024
 type Here = { place: Place; state: SessionState }
 
 async function here(c: Ctx): Promise<Here> {
@@ -77,12 +81,53 @@ async function missingCommits(c: Ctx, h: Here, work: string, extra: string[]): P
   return missing
 }
 
-/** UserPromptSubmit: the hashes still missing, so an interruption does not lose them. */
+/**
+ * Codex's usage limits, read from the end of its rollout (`transcript_path`): a warning at warnPercent and, at
+ * wrapPercent, the wrap-up text, each once per window. Codex compacts on its own and a hook cannot resume it: the
+ * text asks for the Next step and the user resumes. Null on other hosts or without a reading.
+ */
+async function limitNote(c: Ctx, h: Here): Promise<string | null> {
+  if (c.host !== 'codex' || !c.transcript || !c.io.tail) return null
+  const top = hottest(codexWindows((await c.io.tail(c.transcript, ROLLOUT_TAIL).catch(() => null)) ?? ''))
+  const config = (await configOf(c.io, h.place.root)).usageLimit
+  const level = levelOf(top, config)
+  if (h.state.limitWrap && (!top || windowKey(top) !== h.state.limitWrap.key || level !== 'wrap')) h.state.limitWrap = null
+  if (!top || level === 'ok') return null
+  const key = windowKey(top)
+  const now = c.now ?? Date.now()
+  if (level === 'wrap' && !h.state.limitWrap) {
+    const work = await currentWork(c.io, h.place, c.session)
+    h.state.limitWrap = { key, progress: work ? await progressOf(c.io, h.place, work) : null, told: false, held: false }
+    await logEvent(c.io, h.place.store, { event: 'limit.wrap', host: c.host, session: c.session, key, percent: top.percentUsed })
+  }
+  const wrap = h.state.limitWrap
+  if (wrap && !wrap.told) {
+    wrap.told = true
+    if (!h.state.limitWarned.includes(key)) h.state.limitWarned = [...h.state.limitWarned, key].slice(-10)
+    await saveState(c.io, h.place.store, h.state, c.now)
+    await logEvent(c.io, h.place.store, { event: 'limit.told', host: c.host, session: c.session, key })
+    return wrapText({ window: top, now, minutes: null, work: await currentWork(c.io, h.place, c.session),
+      base: handoffDir(h.place.store), session: c.session, agents: [], advice: null, resumeAt: null, compacts: false }) // fmt: skip
+  }
+  if (h.state.limitWarned.includes(key)) {
+    await saveState(c.io, h.place.store, h.state, c.now)
+    return null
+  }
+  h.state.limitWarned = [...h.state.limitWarned, key].slice(-10)
+  await saveState(c.io, h.place.store, h.state, c.now)
+  await logEvent(c.io, h.place.store, { event: 'limit.warn', host: c.host, session: c.session, key, percent: top.percentUsed })
+  return warnText(top, now)
+}
+
+const joined = (...texts: Array<string | null>): string | null => texts.filter(Boolean).join('\n') || null
+
+/** UserPromptSubmit: the hashes still missing, so an interruption does not lose them; in Codex, the usage limit. */
 export async function prompt(c: Ctx): Promise<string | null> {
   const h = await here(c)
+  const note = await limitNote(c, h)
   const work = await currentWork(c.io, h.place, c.session)
-  if (!work) return null
-  return pendingText(work, await missingCommits(c, h, work, []))
+  if (!work) return note
+  return joined(pendingText(work, await missingCommits(c, h, work, [])), note)
 }
 
 export type PostTool = { tool: 'shell'; command: string; output: string } | { tool: 'write'; paths: string[] }
@@ -90,6 +135,11 @@ export type PostTool = { tool: 'shell'; command: string; output: string } | { to
 /** After a tool: a commit asks for its hash; a PROGRESS.md written too long or with a bad phase is named now. */
 export async function postTool(c: Ctx & { event: PostTool }): Promise<string | null> {
   const h = await here(c)
+  const note = await limitNote(c, h)
+  return joined(await afterTool(c, h), note)
+}
+
+async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string | null> {
   const work = await currentWork(c.io, h.place, c.session)
   if (c.event.tool === 'shell') {
     if (!work || !isCommit(c.event.command)) return null
@@ -146,9 +196,38 @@ export async function stop(c: Ctx & { active: boolean; turn: string }): Promise<
   return answer
 }
 
+/**
+ * Codex at the usage limit: the wrap-up text if the model has not read it, one hold while PROGRESS.md (or the missing
+ * handoff) is as it was, then release: the Next step waits for the next session.
+ */
+async function limitStop(c: Ctx, h: Here, work: string | null): Promise<string | null | 'release'> {
+  const note = await limitNote(c, h)
+  const wrap = h.state.limitWrap
+  if (!wrap) return note
+  if (note) {
+    wrap.held = true
+    return note
+  }
+  const unchanged = work ? (await progressOf(c.io, h.place, work)) === wrap.progress : true
+  if (!wrap.held && unchanged) {
+    wrap.held = true
+    await logEvent(c.io, h.place.store, { event: 'limit.hold', host: c.host, session: c.session, work })
+    return work
+      ? `[session-handoff] Límite de uso: PROGRESS.md de ${work} no cambió desde el aviso. Deja Done, Current y un ` +
+          'Next step que sirva de prompt para retomar en frío, y termina el turno sin empezar otro paso.'
+      : `[session-handoff] Límite de uso: crea el handoff de esta sesión (${handoffDir(h.place.store)}/<trabajo>/ y ` +
+          `.sessions/${c.session}) con el Next step para retomar, y termina el turno.`
+  }
+  await logEvent(c.io, h.place.store, { event: 'stop.release', host: c.host, session: c.session, reason: 'usage-limit' })
+  return 'release'
+}
+
 async function stopAnswer(c: Ctx & { active: boolean }, h: Here): Promise<string | null> {
   const work = await currentWork(c.io, h.place, c.session)
-  if (!work) return null
+  if (!work) {
+    const limit = await limitStop(c, h, null)
+    return limit === 'release' ? null : limit
+  }
   const progress = await progressOf(c.io, h.place, work)
   let notes: string | null = null
   let landed: string[] = []
@@ -164,6 +243,9 @@ async function stopAnswer(c: Ctx & { active: boolean }, h: Here): Promise<string
     await logEvent(c.io, h.place.store, { event: 'stop.commits', host: c.host, session: c.session, work })
     return [notes, reminder].filter(Boolean).join('\n')
   }
+  const limit = await limitStop(c, h, work)
+  if (limit === 'release') return null
+  if (limit) return limit
   const owner = await takenOverBy(c.io, h.place, c.session, work)
   if (owner) {
     await logEvent(c.io, h.place.store, { event: 'stop.release', host: c.host, session: c.session, reason: 'handed-off', owner })

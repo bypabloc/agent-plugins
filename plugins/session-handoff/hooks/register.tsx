@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
-import type { Meter, WorkStatus } from '../types'
+import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
 import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, isCommit, longText, missingHashes,
   pendingText, progressFields, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
+import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
+  warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
 import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf,
@@ -34,6 +36,15 @@ const backgroundCommits = atom({ plugin: 'session-handoff', key: 'backgroundComm
 const BACKGROUND_KEPT = 5
 const meterState = atom({ plugin: 'session-handoff', key: 'meter' } as const, null)
 const isCompact = atom({ plugin: 'session-handoff', key: 'isCompact' } as const, false)
+const limitReadings = atom({ plugin: 'session-handoff', key: 'limitReadings' } as const, [] as LimitReading[])
+const limitWarned = atom({ plugin: 'session-handoff', key: 'limitWarned' } as const, [] as string[])
+const limitWrap = atom({ plugin: 'session-handoff', key: 'limitWrap' } as const, null as LimitWrap | null)
+
+// The resume timer lives in the module: a reload starts it over from limitWrap.resumeAt (session.start).
+let resumeTimer: { cancel: () => void } | null = null
+// Attempts and wait between them: $.session.compact rejects while the turn that just ended is still closing.
+const COMPACT_TRIES = 6
+const COMPACT_RETRY_MS = 3_000
 
 // The meter is kept in $.store too, so a resumed session keeps its turns, tokens and tests.
 const METER_KEY = 'meter/'
@@ -201,7 +212,173 @@ async function recordTests($: EngineInterface, command: string, outputs: unknown
 const limitsOf = (windows: readonly { kind: string; percentUsed: number; resetsAt?: string }[]) =>
   windows.map(({ kind, percentUsed, resetsAt }) => (resetsAt ? { kind, percentUsed, resetsAt } : { kind, percentUsed }))
 
+/** A status line written too long is named right away, not at the next reinjection; a commit asks for its hash. */
+async function afterTool<R extends { block?: string }>(
+  $: EngineInterface,
+  e: { tool_name: string; tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string },
+  result: R,
+): Promise<R> {
+  if (e.tool_name === 'Bash') return afterCommit($, e, result)
+  const input = e.tool_input as { file_path?: unknown } | undefined
+  const path = typeof input?.file_path === 'string' ? input.file_path.replace(/\\/g, '/') : ''
+  const isEdit = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(e.tool_name)
+  if (isEdit && path && !HANDOFF_PATH.test(path)) await bump($, m => ({ ...m, editsSinceTests: m.editsSinceTests + 1 }))
+  if (!['Write', 'Edit'].includes(e.tool_name) || !PROGRESS_PATH.test(path)) return result
+  await refresh($)
+  await pending($, e.session_id)
+  const text = await $.fs.read(path).then(t => t as string, () => '')
+  const long = tooLong(progressFields(text))
+  const notes = [long.length ? longText(long) : null, badPhaseText(text), duplicateText(text)]
+    .filter(Boolean).join('\n') // fmt: skip
+  return notes ? { ...result, block: notes } : result
+}
+
 const built = (role: SessionMessage['role'], text: string): SessionMessage => ({ role, text, toolUses: [] })
+
+/**
+ * Each rate-limit reading: the pace is kept, a window at warnPercent is warned once, one at wrapPercent starts the
+ * wrap-up (hooks/limits.ts), and a wrapped window that is no longer at the limit (it reset) ends it.
+ */
+async function watchLimits($: EngineInterface, windows: readonly LimitWindow[]): Promise<void> {
+  if (!windows.length) return
+  try {
+    const now = await $.clock.now()
+    const history = addReadings(await read($, limitReadings), windows, now)
+    await update($, limitReadings, () => history)
+    const { io, place, session } = await here($)
+    const c = (await configOf(io, place.root)).usageLimit
+    const wrap = await read($, limitWrap)
+    if (wrap && !windows.some(w => windowKey(w) === wrap.key && levelOf(w, c) === 'wrap')) {
+      await update($, limitWrap, () => null)
+      await logEvent(io, place.store, { event: 'limit.clear', session, key: wrap.key })
+    }
+    const top = hottest(windows)
+    const level = levelOf(top, c)
+    if (!top || level === 'ok') return
+    const key = windowKey(top)
+    if (!(await read($, limitWarned)).includes(key)) {
+      await update($, limitWarned, keys => [...keys, key].slice(-10))
+      $.ui.toast(warnText(top, now).replace('[session-handoff] ', `${$.plugin.name}: `))
+      await logEvent(io, place.store, { event: 'limit.warn', session, key, percent: top.percentUsed })
+    }
+    if (level !== 'wrap' || (await read($, limitWrap))?.key === key) return
+    const work = await currentWork(io, place, session)
+    const progress = work ? await progressOf(io, place, work) : null
+    await update($, limitWrap, () => ({ key, window: top, at: now, work, progress, told: false, stopHeld: false,
+      compacted: false, resumeAt: null })) // fmt: skip
+    await logEvent(io, place.store, { event: 'limit.wrap', session, key, percent: top.percentUsed, work })
+  } catch {
+    // A reading that fails must not break the session: the next one tries again.
+  }
+}
+
+/** The wrap-up text, the first time it is asked for in this wrap; null afterwards or without a wrap. */
+async function wrapNote($: EngineInterface): Promise<string | null> {
+  const wrap = await read($, limitWrap)
+  if (!wrap || wrap.told) return null
+  const { io, place, session } = await here($)
+  const c = (await configOf(io, place.root)).usageLimit
+  const now = await $.clock.now()
+  const window = wrap.window
+  const minutes = minutesLeft(window, pace(await read($, limitReadings), window, now))
+  const agents = (await $.agent.list().catch(() => []))
+    .filter(a => a.kind === 'local_agent' && a.taskStatus === 'running')
+    .map(a => ({ id: a.id, description: a.description }))
+  const advice = agentsAdvice(minutes, agents, c)
+  const work = await currentWork(io, place, session)
+  await update($, limitWrap, w => (w ? { ...w, told: true, work: work ?? w.work } : w))
+  await logEvent(io, place.store, { event: 'limit.told', session, key: wrap.key, agents: agents.length, advice,
+    minutes: minutes === null ? null : Math.round(minutes) }) // fmt: skip
+  return wrapText({ window, now, minutes, work, base: handoffDir(place.store), session, agents, advice,
+    resumeAt: resumeAt(window, now, c), compacts: true }) // fmt: skip
+}
+
+/**
+ * The Stop of a wrapped session: the wrap-up text if the model has not read it, one hold while PROGRESS.md (or the
+ * missing handoff) is as it was when the wrap began, then release: the turn ends and the session compacts.
+ */
+async function wrapStop($: EngineInterface, e: { session_id: string; cwd?: string }): Promise<string | null | 'release'> {
+  const wrap = await read($, limitWrap)
+  if (!wrap) return null
+  const note = await wrapNote($)
+  const { io, place } = await here($, e.cwd)
+  if (note) {
+    await update($, limitWrap, w => (w ? { ...w, stopHeld: true } : w))
+    return note
+  }
+  const work = await currentWork(io, place, e.session_id)
+  const unchanged = work ? (await progressOf(io, place, work)) === wrap.progress && wrap.work === work : true
+  if (!wrap.stopHeld && unchanged) {
+    await update($, limitWrap, w => (w ? { ...w, stopHeld: true } : w))
+    await logEvent(io, place.store, { event: 'limit.hold', session: e.session_id, work })
+    return work
+      ? `[session-handoff] Límite de uso: PROGRESS.md de ${work} no cambió desde el aviso. Deja Done, Current y un ` +
+          'Next step que sirva de prompt para retomar en frío, y termina el turno sin empezar otro paso.'
+      : `[session-handoff] Límite de uso: crea el handoff de esta sesión (${handoffDir(place.store)}/<trabajo>/ y ` +
+          `.sessions/${e.session_id}) con el Next step para retomar, y termina el turno.`
+  }
+  await logEvent(io, place.store, { event: 'stop.release', session: e.session_id, reason: 'usage-limit' })
+  return 'release'
+}
+
+/** After the wrapped turn: compaction from the handoff (no model call), then the resume. */
+async function compactForLimit($: EngineInterface): Promise<void> {
+  const { io, place, session } = await here($)
+  const work = await currentWork(io, place, session)
+  if (!work) {
+    $.ui.toast(`${$.plugin.name}: límite de uso sin handoff vinculado; la sesión no se compacta`)
+    await logEvent(io, place.store, { event: 'limit.compact', session, result: 'no-handoff' })
+    return
+  }
+  for (let attempt = 1; attempt <= COMPACT_TRIES; attempt++) {
+    const done = await $.session.compact().then(r => r, () => null)
+    if (done) {
+      const skipped = 'skip' in done && done.skip !== undefined
+      await logEvent(io, place.store, { event: 'limit.compact', session, work, attempt, result: skipped ? 'skip' : 'ok' })
+      if (skipped) return
+      await update($, limitWrap, w => (w ? { ...w, compacted: true, work } : w))
+      await armResume($)
+      return
+    }
+    await $.clock.sleep(COMPACT_RETRY_MS)
+  }
+  await logEvent(io, place.store, { event: 'limit.compact', session, work, result: 'busy' })
+}
+
+/** A reset close enough resumes on its own a minute after it; a far one leaves the prompt in the prompt box. */
+async function armResume($: EngineInterface): Promise<void> {
+  const wrap = await read($, limitWrap)
+  if (!wrap) return
+  const { io, place, session } = await here($)
+  const c = (await configOf(io, place.root)).usageLimit
+  const now = await $.clock.now()
+  const at = resumeAt(wrap.window, now, c)
+  const text = resumeText(wrap.work)
+  resumeTimer?.cancel()
+  resumeTimer = null
+  await update($, limitWrap, w => (w ? { ...w, resumeAt: at } : w))
+  const reset = resetIn(wrap.window, now)
+  const when = reset === null ? '' : ` en ${span(reset)}`
+  if (at === null) {
+    await $.prompt.fill({ text }).catch(() => undefined)
+    $.ui.toast(`${$.plugin.name}: límite ${limitName(wrap.window.kind)}: se reinicia${when}; el prompt para retomar quedó en la caja`)
+    await logEvent(io, place.store, { event: 'limit.prompt', session, key: wrap.key })
+    return
+  }
+  resumeTimer = $.clock.after(Math.max(1_000, at - now), () => void resume($, text))
+  $.ui.toast(`${$.plugin.name}: sesión compactada; retoma sola${when}, tras el reinicio del límite`)
+  await logEvent(io, place.store, { event: 'limit.resume.armed', session, key: wrap.key, at })
+}
+
+async function resume($: EngineInterface, text: string): Promise<void> {
+  resumeTimer = null
+  const wrap = await read($, limitWrap)
+  if (wrap && wrap.resumeAt === null) return
+  await update($, limitWrap, () => null)
+  const { io, place, session } = await here($).catch(() => ({ io: null, place: null, session: '' }))
+  if (io && place) await logEvent(io, place.store, { event: 'limit.resume', session })
+  await $.prompt.submit({ text }).catch(() => undefined)
+}
 
 /**
  * The session handoff on disk (tmp/handoff/<work>/): injected at every session start, resume and compaction;
@@ -224,13 +401,24 @@ export const register: Register = on => {
     if (result.block) return result
     const { io, place } = await here($, e.cwd)
     const work = await currentWork(io, place, e.session_id)
-    if (!work) return result
+    if (!work) {
+      // At the usage limit an unbound session is asked for a handoff once: without one it cannot compact.
+      const limit = await wrapStop($, e)
+      return typeof limit === 'string' && limit !== 'release' ? { ...result, block: limit } : result
+    }
     const unnoted = e.stop_hook_active ? null : await pending($, e.session_id)
     const reminder = unnoted && pendingText(unnoted.work, unnoted.missing)
     if (reminder) {
       await bump($, m => ({ ...m, stopBlocks: m.stopBlocks + 1 }))
       await logEvent(io, place.store, { event: 'stop.commits', session: e.session_id, work })
       return { ...result, block: reminder }
+    }
+    // At the usage limit the turn ends once PROGRESS.md is left for the next session: the Next step waits.
+    const limit = await wrapStop($, e)
+    if (limit === 'release') return result
+    if (limit) {
+      await bump($, m => ({ ...m, stopBlocks: m.stopBlocks + 1 }))
+      return { ...result, block: limit }
     }
     const owner = await takenOverBy(io, place, e.session_id, work)
     if (owner) {
@@ -266,22 +454,12 @@ export const register: Register = on => {
     return { deny: askDeniedText(config) }
   })
 
-  // A status line written too long is named right away, not at the next reinjection; a commit asks for its hash.
+  // A status line too long or a commit's hash (afterTool), and at the usage limit the wrap-up.
   on('classic.PostToolUse', async ($, e, next) => {
-    const result = await next(e)
-    if (e.tool_name === 'Bash') return afterCommit($, e, result)
-    const input = e.tool_input as { file_path?: unknown } | undefined
-    const path = typeof input?.file_path === 'string' ? input.file_path.replace(/\\/g, '/') : ''
-    const isEdit = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(e.tool_name)
-    if (isEdit && path && !HANDOFF_PATH.test(path)) await bump($, m => ({ ...m, editsSinceTests: m.editsSinceTests + 1 }))
-    if (!['Write', 'Edit'].includes(e.tool_name) || !PROGRESS_PATH.test(path)) return result
-    await refresh($)
-    await pending($, e.session_id)
-    const text = await $.fs.read(path).then(t => t as string, () => '')
-    const long = tooLong(progressFields(text))
-    const notes = [long.length ? longText(long) : null, badPhaseText(text), duplicateText(text)]
-      .filter(Boolean).join('\n') // fmt: skip
-    return notes ? { ...result, block: notes } : result
+    const out = await afterTool($, e, await next(e))
+    // The wrap-up reaches the model at its next tool, not only at the end of a long turn.
+    const note = e.agent_id === undefined ? await wrapNote($).catch(() => null) : null
+    return note ? { ...out, block: [out.block, note].filter(Boolean).join('\n') } : out
   })
 
   on('session.compact', async ($, e, next) => {
@@ -311,18 +489,27 @@ export const register: Register = on => {
     const result = await next(e)
     const state = await pending($, e.session_id)
     const text = state && pendingText(state.work, state.missing)
-    return text ? { ...result, additionalContext: [...(result.additionalContext ?? []), text] } : result
+    const note = await wrapNote($).catch(() => null)
+    const added = [text, note].filter((t): t is string => Boolean(t))
+    return added.length ? { ...result, additionalContext: [...(result.additionalContext ?? []), ...added] } : result
   })
 
   on('session.start', async ($, e, next) => {
     await refresh($)
     const usage = await $.session.usage().catch(() => null)
     await bump($, m => ({ ...m, costUsd: usage?.cost?.usd ?? m.costUsd, limits: usage ? limitsOf(usage.rateLimits) : m.limits }))
+    if (usage) await watchLimits($, limitsOf(usage.rateLimits))
+    // A reload loses the resume timer: it starts again from the wrap kept in the state.
+    const wrap = await read($, limitWrap).catch(() => null)
+    if (wrap?.compacted && wrap.resumeAt !== null && !resumeTimer) await armResume($).catch(() => undefined)
     return next(e)
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      // Any turn of the main loop (the user, the engine's own resume, a notification) replaces the plugin's resume.
+      resumeTimer?.cancel()
+      resumeTimer = null
       const usd = (await $.session.usage().catch(() => null))?.cost?.usd ?? null
       await bump($, m => ({ ...m, costAtTurnStart: usd ?? m.costUsd }))
     }
@@ -345,6 +532,10 @@ export const register: Register = on => {
     })
     if (main) await saveMeter($)
     await refresh($)
+    const wrap = main ? await read($, limitWrap).catch(() => null) : null
+    // The wrapped turn ended: compact once it has closed, or (already compacted) arm the resume again.
+    if (wrap && !wrap.compacted) $.clock.after(2_000, () => void compactForLimit($).catch(() => undefined))
+    else if (wrap?.compacted) await armResume($).catch(() => undefined)
     return next(e)
   })
 
@@ -356,6 +547,7 @@ export const register: Register = on => {
       const cost = e.cost
       await bump($, m => ({ ...m, costUsd: cost?.usd ?? m.costUsd, hasUnknownPrice: cost?.hasUnknownPrice ?? m.hasUnknownPrice,
         limits: limitsOf(e.rateLimits) })) // fmt: skip
+      if (e.changed.includes('rateLimits')) await watchLimits($, limitsOf(e.rateLimits))
     }
     return next(e)
   })

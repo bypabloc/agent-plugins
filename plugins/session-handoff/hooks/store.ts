@@ -12,6 +12,8 @@ export type Io = {
   write: (path: string, text: string) => Promise<void>
   list: (path: string) => Promise<Array<{ name: string; kind: string; mtimeMs?: number }>>
   git: (cwd: string, args: string[]) => Promise<string>
+  /** The last `bytes` of a file (Codex's rollout grows to hundreds of MB); absent where the host has no such read. */
+  tail?: (path: string, bytes: number) => Promise<string | null>
 }
 
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/

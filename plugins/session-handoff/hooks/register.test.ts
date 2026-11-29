@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const ROOT = 'D:/r'
@@ -282,4 +282,128 @@ test('a test run and a finished turn draw the metrics row above the status line'
     await ui.press({ key: 'compact' })
     await ui.unmount()
   }
+})
+
+const HOUR = 3_600_000
+const T0 = Date.UTC(2026, 10, 28, 22, 0)
+const iso = (ms: number): string => new Date(ms).toISOString()
+const measure = (percentUsed: number, resetsAt: number, kind = 'five_hour') => ({ context: { window: 200_000 },
+  rateLimits: [{ kind, percentUsed, resetsAt: iso(resetsAt) }], changed: ['rateLimits' as const] }) // fmt: skip
+
+/** The engine beneath a session at its usage limit: toasts, compactions, prompts, subagents and a mocked clock. */
+function limitWorld(on: Parameters<typeof world>[0], files: Record<string, string>, agents: unknown[] = []) {
+  world(on, files)
+  const seen = { toasts: [] as string[], compactions: 0, submitted: [] as string[], filled: [] as string[] }
+  const clock = mock.clock(on, { now: T0 })
+  mock.store(on)
+  on('session.usage', () => ({ value: { startedAt: T0, context: { window: 200_000 }, rateLimits: [] } }) as never)
+  on('agent.list', () => ({ value: agents }) as never)
+  on('ui.toast', (_, e) => (seen.toasts.push(String((e as { text?: unknown }).text ?? e)), { value: undefined }) as never)
+  on('session.compact', () => ((seen.compactions += 1), { messages: [{ role: 'user', text: 'kept', toolUses: [] }] }) as never)
+  on('prompt.submit', (_, e) => (seen.submitted.push(e.text), { text: e.text }) as never)
+  on('prompt.fill', (_, e) => (seen.filled.push(e.text), { isFilled: true }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  return { seen, clock }
+}
+
+const read = (session = SESSION) => ({ tool_name: 'Read', tool_input: { file_path: `${ROOT}/src/a.ts` }, tool_response: {},
+  tool_use_id: 'r1', session_id: session }) // fmt: skip
+const endTurn = { answer: 'ok', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' as const }
+
+test('at 98 % of the 5-hour limit the turn wraps up, compacts from the handoff and resumes after the reset', async ($, on) => {
+  const files = bound()
+  const { seen, clock } = limitWorld(on, files)
+  const reset = T0 + 2 * HOUR
+  await $.session.measure(measure(91, reset))
+  expect(seen.toasts.join('\n')).toContain('Límite de 5 horas al 91 %')
+  await $.session.measure(measure(98, reset))
+  const told = await $.classic.PostToolUse(read())
+  expect(told.block).toContain('Límite de 5 horas al 98 %')
+  expect(told.block).toContain('PROGRESS.md de 012-x')
+  // Told once: the next tool goes on as usual.
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+  const stop = () => $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })
+  expect((await stop()).block).toContain('no cambió desde el aviso')
+  files[`${ROOT}/tmp/handoff/012-x/PROGRESS.md`] = `${PENDING}Done: x\nCurrent: y\nRemaining: z\nETA: 1h\n`
+  // The pending Next step does not hold the turn: the limit lets it end.
+  expect((await stop()).block).toBeUndefined()
+  await $.turn.start({ text: 'sigue', turnId: 't1' })
+  await $.turn.complete(endTurn)
+  await clock.advance(2_000)
+  expect(seen.compactions).toBe(1)
+  expect(seen.toasts.join('\n')).toContain('retoma sola en 2h')
+  expect(seen.submitted).toEqual([])
+  await clock.set(reset + 61_000)
+  expect(seen.submitted.join('\n')).toContain('Retoma 012-x desde el Next step')
+  const log = files[`${ROOT}/tmp/handoff/.log/events.jsonl`] ?? ''
+  for (const event of ['limit.warn', 'limit.wrap', 'limit.told', 'limit.hold', 'limit.compact', 'limit.resume'])
+    expect(log).toContain(`"${event}"`)
+})
+
+test('a weekly limit that resets in days compacts and leaves the resume prompt in the box, without submitting', async ($, on) => {
+  const files = bound()
+  const { seen, clock } = limitWorld(on, files)
+  const reset = T0 + 72 * HOUR
+  await $.session.measure(measure(99, reset, 'seven_day'))
+  expect((await $.classic.UserPromptSubmit({ prompt: 'sigue', session_id: SESSION, cwd: ROOT })).additionalContext?.join('\n'))
+    .toContain('Límite semanal al 99 %')
+  files[`${ROOT}/tmp/handoff/012-x/PROGRESS.md`] = `${PENDING}Done: x\n`
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })).block).toBeUndefined()
+  await $.turn.complete(endTurn)
+  await clock.advance(2_000)
+  expect(seen.compactions).toBe(1)
+  expect(seen.filled.join('\n')).toContain('Retoma 012-x')
+  expect(seen.toasts.join('\n')).toContain('el prompt para retomar quedó en la caja')
+  await clock.set(reset + HOUR)
+  expect(seen.submitted).toEqual([])
+})
+
+test('at the limit with subagents running and little quota left, the model is told to stop them', async ($, on) => {
+  const agents = [{ id: 'a7', description: 'e2e smoke', type: 'general-purpose', status: 'running', kind: 'local_agent',
+    taskStatus: 'running' }] // fmt: skip
+  const { clock } = limitWorld(on, bound(), agents)
+  const reset = T0 + HOUR
+  await $.session.measure(measure(90, reset))
+  await clock.advance(10 * 60_000)
+  await $.session.measure(measure(98, reset))
+  const told = await $.classic.PostToolUse(read())
+  expect(told.block).toContain('unos 3 min de cuota')
+  expect(told.block).toContain('TaskStop')
+  expect(told.block).toContain('e2e smoke (a7)')
+})
+
+test('a session without a handoff at the limit is asked for one once and is not compacted', async ($, on) => {
+  const files: Record<string, string> = {}
+  const { seen, clock } = limitWorld(on, files)
+  await $.session.measure(measure(98, T0 + HOUR))
+  const stop = () => $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })
+  // The wrap-up read at Stop is the one hold: it already asks for the handoff.
+  expect((await stop()).block).toContain(`${ROOT}/tmp/handoff/.sessions/${SESSION}`)
+  expect((await stop()).block).toBeUndefined()
+  await $.turn.complete(endTurn)
+  await clock.advance(2_000)
+  expect(seen.compactions).toBe(0)
+  expect(seen.toasts.join('\n')).toContain('sin handoff vinculado')
+})
+
+test('a turn the user starts before the reset cancels the plugin resume', async ($, on) => {
+  const files = bound()
+  const { seen, clock } = limitWorld(on, files)
+  const reset = T0 + HOUR
+  await $.session.measure(measure(98, reset))
+  await $.classic.PostToolUse(read())
+  files[`${ROOT}/tmp/handoff/012-x/PROGRESS.md`] = `${PENDING}Done: x\n`
+  await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })
+  await $.turn.complete(endTurn)
+  await clock.advance(2_000)
+  await $.turn.start({ text: 'yo sigo', turnId: 't2' })
+  // The reset came: the next reading clears the wrap, so the turn's end arms nothing.
+  await clock.set(reset + 30_000)
+  await $.session.measure(measure(3, reset + 5 * HOUR))
+  await $.turn.complete({ ...endTurn, turnId: 't2' })
+  await clock.set(reset + 2 * HOUR)
+  expect(seen.submitted).toEqual([])
+  expect(seen.compactions).toBe(1)
 })
