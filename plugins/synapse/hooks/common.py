@@ -813,6 +813,11 @@ REDIRECT_GLUED_RE = re.compile(r"^(\d|&)?>{1,2}\|?(.+)$")
 HARMLESS_DEVICES = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty", "/dev/fd/")
 
 
+def is_harmless_device(path: str) -> bool:
+    """/dev/null y compañía, también con los separadores de Windows (os.path.normpath da \\dev\\null)."""
+    return path.replace(os.sep, "/").startswith(HARMLESS_DEVICES)
+
+
 def redirect_targets(subcmd: str) -> list[str]:
     """Rutas a las que un sub-comando redirige su salida (>, >>, 2>, &>). Ignora duplicaciones de fd (>&2)."""
     try:
@@ -896,7 +901,7 @@ def is_outside_project(path: str, cwd: str, roots: str | tuple[str, ...] | list[
     resolved = resolve_path(path, cwd)
     if "$" in resolved:
         return False
-    if SCRATCHPAD_RE.match(resolved) or resolved.startswith(HARMLESS_DEVICES):
+    if SCRATCHPAD_RE.match(resolved) or is_harmless_device(path) or is_harmless_device(resolved):
         return False
     if follow_last:
         real = os.path.realpath(resolved)
