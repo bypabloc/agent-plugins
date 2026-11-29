@@ -1,5 +1,8 @@
 {
   "description": "Guardrails de seguridad en tiempo real para interceptar herramientas Bash, Read, Edit y Write",
+  "modules": [
+    "./register.ts"
+  ],
   "hooks": {
     "PreToolUse": [
       {

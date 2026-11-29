@@ -87,6 +87,28 @@ ENV_INTENT_QUESTIONS = {
 }
 
 
+PATTERN_FIRST_CMDS = {"grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "gawk", "mawk"}
+PATTERN_VALUE_FLAGS = {"-e", "--regexp", "--expression", "-g", "--glob", "--iglob", "--include", "--exclude"}
+
+
+def _pattern_index(cmd: str, tokens: list[str]) -> int | None:
+    """Índice del patrón de grep/rg/sed/awk (su primer posicional), o None si el patrón va en -e o -f."""
+    if cmd not in PATTERN_FIRST_CMDS or any(t in {"-e", "--regexp", "--expression", "-f", "--file"} or
+                                            t.startswith(("--regexp=", "--expression=", "--file=")) for t in tokens):
+        return None
+    skip = False
+    for i, tok in enumerate(tokens[1:], start=1):
+        if skip:
+            skip = False
+            continue
+        if tok in PATTERN_VALUE_FLAGS or tok in {"-A", "-B", "-C", "-m", "--max-count", "-t", "--type"}:
+            skip = True
+            continue
+        if not tok.startswith("-"):
+            return i
+    return None
+
+
 def find_env_args_in_bash(command: str, cwd: str) -> list[str]:
     """Detecta si algun sub-comando de lectura clasica toma un .env como argumento de entrada."""
     parts = extract_bash_tokens(command)
@@ -104,11 +126,18 @@ def find_env_args_in_bash(command: str, cwd: str) -> list[str]:
         if cmd not in READ_COMMANDS:
             continue
 
-        # Evitar falsos positivos si el token es destino de redireccion (e.g. cat > .env << 'EOF')
+        # El primer posicional de grep/rg/sed/awk es el patrón o el programa, no un archivo: `grep -n "\.env" .gitignore`
+        # busca el texto .env (en la traza real, 4 bloqueos así). Con -e/--regexp el patrón va en el flag.
+        pattern_at = _pattern_index(cmd, tokens)
         skip_next = False
-        for tok in tokens[1:]:
+        for index, tok in enumerate(tokens[1:], start=1):
+            if index == pattern_at:
+                continue
             if skip_next:
                 skip_next = False
+                continue
+            if tok in PATTERN_VALUE_FLAGS:
+                skip_next = True
                 continue
             if tok in {">", ">>", "<<", "<<<", "<"}:
                 skip_next = True
