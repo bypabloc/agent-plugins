@@ -181,10 +181,41 @@ def project_password_values(cwd: str = "") -> frozenset[str]:
     return frozenset(v for v in values if isinstance(v, str))
 
 
-def signature_match(content: str, allowed_passwords: frozenset[str]) -> str | None:
-    """Primera firma que coincide; la de contraseña se omite solo si TODOS sus valores están en la lista exacta."""
+# Archivos donde una contraseña literal es un dato de prueba: tests, fixtures, seeds de test, ejemplos y temporales.
+# En la traza real, 69 bloqueos de la firma de contraseña cayeron casi todos aquí. Las demás firmas (llaves
+# privadas, tokens con formato de proveedor) siguen bloqueando también en estos archivos.
+TEST_DATA_PATH_RE = re.compile(
+    r"(?i)(^|/)(tests?|__tests__|e2e|spec|fixtures?|__fixtures__|testdata|mocks?|__mocks__|tmp)/"
+    r"|(^|/)seeds/test/"
+    r"|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$"
+    r"|\.(test|spec|e2e)\.[cm]?[jt]sx?$"
+    r"|(^|/)[^/]*\.example(\.[^/]+)?$|(^|/)example\.[^/]+$"
+)
+SCRATCH_RE = re.compile(r"^/tmp/claude-[^/]*/")
+
+
+def is_test_data_path(path: str, cwd: str = "") -> bool:
+    """La ruta, relativa al proyecto si cae dentro: un proyecto que vive bajo /x/tmp/ no vuelve todo dato de prueba."""
+    if not path:
+        return False
+    norm = path.replace("\\", "/")
+    if SCRATCH_RE.match(norm):
+        return True
+    root = (os.environ.get("CLAUDE_PROJECT_DIR") or cwd or "").replace("\\", "/").rstrip("/")
+    if root and norm.lower().startswith(root.lower() + "/"):
+        norm = norm[len(root) + 1 :]
+    elif norm.startswith("/") or re.match(r"^[A-Za-z]:/", norm):
+        return False  # fuera del proyecto: no hay contexto para eximirla
+    return bool(TEST_DATA_PATH_RE.search(norm))
+
+
+def signature_match(content: str, allowed_passwords: frozenset[str], test_data: bool = False) -> str | None:
+    """Primera firma que coincide; la de contraseña se omite si TODOS sus valores están en la lista exacta o si el
+    archivo es de datos de prueba (`test_data`)."""
     for pattern, desc in HIGH_CONFIDENCE_PATTERNS:
         if pattern == PASSWORD_PATTERN:
+            if test_data:
+                continue
             if any(m.group(1) not in allowed_passwords for m in re.finditer(pattern, content)):
                 return desc
         elif re.search(pattern, content):
@@ -192,7 +223,7 @@ def signature_match(content: str, allowed_passwords: frozenset[str]) -> str | No
     return None
 
 
-def evaluate_content_secrets(content: str, tool_name: str = "Edit/Write", cwd: str = "") -> None:
+def evaluate_content_secrets(content: str, tool_name: str = "Edit/Write", cwd: str = "", test_data: bool = False) -> None:
     """Evalúa si el contenido contiene secretos utilizando firmas y Laya System 1."""
     if not content or not content.strip():
         sys.exit(0)
@@ -204,7 +235,7 @@ def evaluate_content_secrets(content: str, tool_name: str = "Edit/Write", cwd: s
         sys.exit(0)
 
     # 1. Chequeo preliminar con patrones de alta precisión
-    found_pattern_desc = signature_match(content, project_password_values(cwd))
+    found_pattern_desc = signature_match(content, project_password_values(cwd), test_data)
 
     log_step("signatures", result="match" if found_pattern_desc else "no_match", category=found_pattern_desc, checked=len(HIGH_CONFIDENCE_PATTERNS))
     if found_pattern_desc:
@@ -256,7 +287,8 @@ def evaluate(event: hosts.HookEvent) -> None:
     if event.kind != "write":
         return
     content = "\n".join(change.new_text for change in event.files)
-    evaluate_content_secrets(content, event.tool, event.cwd)
+    test_data = bool(event.files) and all(is_test_data_path(change.path, event.cwd) for change in event.files)
+    evaluate_content_secrets(content, event.tool, event.cwd, test_data)
 
 
 def main() -> None:
