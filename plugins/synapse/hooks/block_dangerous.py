@@ -90,6 +90,7 @@ from common import (
     resolve_candidates,
     run_main,
     should_use_laya,
+    state_dir,
 )
 
 # Pregunta binaria con claves neutras (A/B): las claves léxicas yes/no sesgan al checkpoint (issue #156).
@@ -335,7 +336,9 @@ def git_write_targets(subcmd: str) -> list[str]:
 # ---------------------------------------------------------------- reglas multi-agente (spec 001 · R-01, R-05, T-28)
 
 # El usuario aprueba los 'ask' de Codex con scripts/synapse.py approve <id>; el agente nunca (R-01)
-SELF_APPROVAL_RE = re.compile(r"synapse(\.py)?[\"']?\s+approve\b|[/\\]approvals[/\\](pending|approved|consumed)\b")
+SELF_APPROVAL_RE = re.compile(r"synapse(\.py)?[\"']?\s+approve\b")
+# Escribir o borrar el estado de aprobaciones es auto-aprobarse; leerlo (ls, cat, rg) no (1.8.2)
+APPROVAL_STATE_RE = re.compile(r"[/\\]approvals[/\\](pending|approved|consumed)\b")
 # Otro agente lanzado sin los guardrails del host actual (R-05)
 AGENT_WRAPPERS = {
     "codex": {"exec", "e"},
@@ -1100,6 +1103,12 @@ def _decide(
     )
 
 
+def _only_reads_approvals(command: str, cwd: str) -> bool:
+    """True si el comando solo lee dentro del estado de Synapse: sin escribir, borrar ni ejecutar código."""
+    state = os.path.realpath(str(state_dir()))
+    return is_read_only(command, cwd, allowed_roots(cwd) + (state,))
+
+
 def evaluate_command_safety(command: str, cwd: str) -> None:
     """Evalúa el comando: bloqueos deterministas → confirmaciones deterministas → auto-allow → Laya (solo ask)."""
     if not command.strip():
@@ -1114,7 +1123,7 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
     log_step("regex.catastrophic", result="no_match", checked=len(CATASTROPHIC_PATTERNS))
 
     # 1b. Reglas multi-agente deterministas: auto-aprobación, otro agente sin guardrails, PowerShell/cmd
-    if SELF_APPROVAL_RE.search(command):
+    if SELF_APPROVAL_RE.search(command) or (APPROVAL_STATE_RE.search(command) and not _only_reads_approvals(command, cwd)):
         _block("El agente no puede aprobar sus propias confirmaciones de Synapse: la aprobación la ejecuta el usuario "
                f"en su terminal.\nComando recibido: {command}", command, "structure.self_approval")
     wrapper = agent_wrapper(command)
