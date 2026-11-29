@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hosts  # noqa: E402
 
 from common import (
+    allowed_roots,
     emit_block,
     emit_decision,
     get_laya_router,
@@ -192,20 +193,38 @@ TEST_DATA_PATH_RE = re.compile(
     r"|(^|/)[^/]*\.example(\.[^/]+)?$|(^|/)example\.[^/]+$"
 )
 SCRATCH_RE = re.compile(r"^/tmp/claude-[^/]*/")
+# Valor que es un marcador de plantilla y no una credencial: <seed-key>, ${DB_PASSWORD}, {{ secreto }}
+PLACEHOLDER_VALUE_RE = re.compile(r"<[^<>\s]+>|\$\{[^{}\s]+\}|\{\{[^{}]+\}\}")
+
+
+def project_relative(path: str, cwd: str = "") -> str | None:
+    """Ruta relativa a la raíz del proyecto o de uno de sus worktrees: el mismo entorno git que usa block_dangerous.
+
+    Un worktree hermano (`<repo>-worktrees/<rama>/`) cuenta como proyecto aunque la sesión se abrió en el checkout
+    principal; comparar solo con CLAUDE_PROJECT_DIR lo dejaba fuera. None si la ruta cae fuera de todos ellos.
+    """
+    real = os.path.realpath(path).replace("\\", "/")
+    best = ""
+    for root in allowed_roots(cwd):
+        candidate = os.path.realpath(root).replace("\\", "/").rstrip("/")
+        if real.casefold().startswith(candidate.casefold() + "/") and len(candidate) > len(best):
+            best = candidate
+    return real[len(best) + 1 :] if best else None
 
 
 def is_test_data_path(path: str, cwd: str = "") -> bool:
-    """La ruta, relativa al proyecto si cae dentro: un proyecto que vive bajo /x/tmp/ no vuelve todo dato de prueba."""
+    """La ruta, relativa al proyecto (o a su worktree) si cae dentro: un proyecto que vive bajo /x/tmp/ no vuelve
+    todo dato de prueba."""
     if not path:
         return False
     norm = path.replace("\\", "/")
     if SCRATCH_RE.match(norm):
         return True
-    root = (os.environ.get("CLAUDE_PROJECT_DIR") or cwd or "").replace("\\", "/").rstrip("/")
-    if root and norm.lower().startswith(root.lower() + "/"):
-        norm = norm[len(root) + 1 :]
-    elif norm.startswith("/") or re.match(r"^[A-Za-z]:/", norm):
-        return False  # fuera del proyecto: no hay contexto para eximirla
+    if norm.startswith("/") or re.match(r"^[A-Za-z]:/", norm):
+        rel = project_relative(norm, cwd)
+        if rel is None:
+            return False  # fuera del proyecto y de sus worktrees: no hay contexto para eximirla
+        norm = rel
     return bool(TEST_DATA_PATH_RE.search(norm))
 
 
@@ -216,7 +235,10 @@ def signature_match(content: str, allowed_passwords: frozenset[str], test_data: 
         if pattern == PASSWORD_PATTERN:
             if test_data:
                 continue
-            if any(m.group(1) not in allowed_passwords for m in re.finditer(pattern, content)):
+            if any(
+                m.group(1) not in allowed_passwords and not PLACEHOLDER_VALUE_RE.fullmatch(m.group(1))
+                for m in re.finditer(pattern, content)
+            ):
                 return desc
         elif re.search(pattern, content):
             return desc
