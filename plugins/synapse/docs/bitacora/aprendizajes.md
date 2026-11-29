@@ -29,3 +29,5 @@ Lecciones que valen más allá de una versión. Cada una nombra dónde se aprend
     La vigilancia revisa que cada script de hook exista (2026-11-21).
 
 13. Una excepción por ruta se mide con el mismo alcance que el resto de la protección. Si un hook compara solo con la raíz de la sesión, un worktree hermano queda "fuera del proyecto" para él y bloquea escrituras normales (1.8.1).
+
+14. Una regla de auto-aprobación mira lo que el comando hace, no dónde aparece su ruta: leer el estado de aprobaciones no aprueba nada (1.8.2). Una traducción de rutas (Git Bash) debe aplicarse en cada función que resuelve rutas, no solo en una (1.8.2).

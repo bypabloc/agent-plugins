@@ -15,6 +15,7 @@ la historia previa al monorepo; desde 1.7.1 son del monorepo.
 
 | Versión | Fecha | Commit | Resumen |
 | :--- | :--- | :--- | :--- |
+| [1.8.2](versiones/1.8.2.md) | 2026-11-29 | — | Leer el estado de aprobaciones (`ls`, `cat`) deja de bloquearse como auto-aprobación; las rutas `/x/` de Git Bash en Windows cuentan dentro del proyecto |
 | [1.8.1](versiones/1.8.1.md) | 2026-11-29 | — | Los datos de prueba de un worktree hermano y los marcadores entre ángulos (`<seed-key>`) dejan de bloquear `detect_secrets`; una sesión se detuvo por eso |
 | [1.8.0](versiones/1.8.0.md) | 2026-11-28 | — | Respeta "no volver a preguntar" en los ask; quita los falsos positivos del histórico (git -C de lectura, patrones de grep, agentes en solo lectura, rutas de Windows, contraseñas de prueba) |
 | [1.7.2](versiones/1.7.2.md) | 2026-11-21 | — | Synapse corre en Claude Code en Windows (sin `python3` de la tienda); `codex exec --help` no pide confirmación |

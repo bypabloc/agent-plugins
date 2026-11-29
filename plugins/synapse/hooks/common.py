@@ -985,6 +985,8 @@ def resolve_candidates(word: str, variables: ShellVars, cwd: str | None) -> list
     resolved = []
     for value in values:
         value = _worst_case_glob(os.path.expanduser(value))
+        if os.name == "nt":  # Git Bash escribe D:\x como /d/x: sin traducirla, la ruta caía fuera del proyecto
+            value = GIT_BASH_DRIVE_RE.sub(lambda m: f"{m.group(1).upper()}:/", value, count=1)
         if not os.path.isabs(value) and cwd is None:
             return None
         resolved.append(os.path.normpath(value if os.path.isabs(value) else os.path.join(cwd, value)))
