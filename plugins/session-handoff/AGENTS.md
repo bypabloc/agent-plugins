@@ -13,6 +13,8 @@ El estado del trabajo vive en disco, en `tmp/handoff/<trabajo>/` del checkout pr
 - **Rechaza `AskUserQuestion`** con una spec en curso.
 - **Recuerda los hashes** de los commits que faltan en `PROGRESS.md`.
 - **Compacta sin resumen del modelo** (solo Claude Code).
+- **Se adelanta al límite de uso**: aviso al 90 %, cierre del turno y compactación al 98 %, reanudación tras el
+  reinicio (Claude Code); aviso y cierre ordenado en Codex, leído del rollout.
 
 Cada decisión queda en `tmp/handoff/.log/events.jsonl`, con la versión en `v`.
 
@@ -25,6 +27,7 @@ Cada decisión queda en `tmp/handoff/.log/events.jsonl`, con la versión en `v`.
 | `hooks/store.ts` | Disco: vínculos `.sessions/`, trabajos, configuración, `logEvent` |
 | `hooks/actions.ts` | Acciones neutrales por evento, compartidas por los hosts que no son Claude |
 | `hooks/hosts.ts` | Entrada y salida de Codex y Antigravity: solo las claves que acepta cada host |
+| `hooks/limits.ts` | Lógica pura del límite de uso: niveles, ritmo, texto de cierre, reanudación, `rate_limits` de Codex |
 | `hooks/tail.ts`, `status.ts`, `metrics.ts`, `terms.ts` | Tramo que se conserva al compactar, banda, métricas, vocabulario |
 | `cli/cli.ts`, `cli/io-node.ts` | CLI para Codex y Antigravity. `bun run build` lo empaqueta en `dist/hook.mjs` (se versiona) |
 | `adapters/codex/hooks.json` | Cableado de Codex (`node dist/hook.mjs codex <evento>`) |

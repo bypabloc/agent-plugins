@@ -4,9 +4,10 @@
  */
 
 import type { HandoffConfig, WorkStatus } from '../types'
+import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.5.5'
+export const VERSION = '0.6.0'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -34,7 +35,7 @@ export const DEFAULT_BLOCK_REASONS: Record<string, string> = {
 
 /** The resolved config: the project's `.claude/session-handoff.json` over the defaults. */
 export type Config = Required<Pick<HandoffConfig, 'blockReasons' | 'context' | 'specsDir' | 'phases'>> &
-  Pick<HandoffConfig, 'decisionsDir' | 'pendingDir' | 'closing'>
+  Pick<HandoffConfig, 'decisionsDir' | 'pendingDir' | 'closing'> & { usageLimit: LimitConfig }
 
 /** Reads the project config; a missing file, bad JSON or a field of the wrong type falls back to the default. */
 export function parseConfig(text: string | null): Config {
@@ -65,6 +66,7 @@ export function parseConfig(text: string | null): Config {
     pendingDir: str(raw.pendingDir),
     closing: str(raw.closing),
     phases,
+    usageLimit: parseLimitConfig(raw.usageLimit),
   }
 }
 

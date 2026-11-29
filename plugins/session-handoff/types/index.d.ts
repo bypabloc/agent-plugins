@@ -29,6 +29,19 @@ export type HandoffConfig = {
   closing?: string
   /** Phase → text that replaces the plugin's instruction for that phase (`implementation`, `verification`, …). */
   phases?: Record<string, string>
+  /** The subscription's usage limits: warn, wrap up and compact, resume after the reset (hooks/limits.ts). */
+  usageLimit?: {
+    /** Default 90: one visible warning per window. */
+    warnPercent?: number
+    /** Default 98: the turn wraps up, PROGRESS.md is left for the next session and the session compacts. */
+    wrapPercent?: number
+    /** Default 5: a reset this close (hours) resumes on its own; a farther one leaves the prompt to the user. */
+    resumeMaxHours?: number
+    /** Default 5: with less quota than this (minutes, at the current pace) running subagents are stopped. */
+    stopAgentsMinutes?: number
+    /** Default true: false only leaves the resume prompt in the prompt box. */
+    autoResume?: boolean
+  }
 }
 
 /** Counts of the last test run read from a Bash command's output. */
@@ -39,6 +52,26 @@ export type TokenTotals = { input: number; output: number; cacheRead: number; ca
 
 /** A rate-limit window as the last response reported it. */
 export type LimitWindow = { kind: string; percentUsed: number; resetsAt?: string }
+
+/** One reading of a window, kept to measure the pace of the quota. */
+export type LimitReading = LimitWindow & { at: number }
+
+/** A window at wrapPercent: the turn wraps up, the session compacts and the resume waits for the reset. */
+export type LimitWrap = {
+  /** `<kind>@<resetsAt>`: the same kind after its reset is another window. */
+  key: string
+  window: LimitWindow
+  at: number
+  /** The bound work and its PROGRESS.md when the wrap began, to tell whether the agent updated it. */
+  work: string | null
+  progress: string | null
+  /** The wrap-up text was handed to the model; Stop held the turn once for it. */
+  told: boolean
+  stopHeld: boolean
+  compacted: boolean
+  /** When the resume prompt is submitted, or null: the user resumes. */
+  resumeAt: number | null
+}
 
 /** What the metrics rows draw: the session's cost, tokens, time, tests and handoff health. */
 export type Meter = {
@@ -82,6 +115,11 @@ declare module 'claude-code' {
       pendingCommits: string[]
       /** Commits launched in a background Bash that have not landed yet: their directory and the HEAD at launch. */
       backgroundCommits: { dir: string; base: string }[]
+      /** The rate-limit readings of the last half hour: the pace of the quota. */
+      limitReadings: LimitReading[]
+      /** Windows already warned at warnPercent (`<kind>@<resetsAt>`). */
+      limitWarned: string[]
+      limitWrap: LimitWrap | null
     }
   }
 }

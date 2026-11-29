@@ -91,6 +91,21 @@ last $0.50 · ⌀ $1.20   19 turns · ↓ 1.5M  ⌀ 3m 30s / turn  60M read  aft
 
 `Less` deja solo la línea de estado; `Hide` oculta la banda. Los totales se guardan por sesión en el almacén del plugin, así que un `--resume` los conserva.
 
+## Límite de uso de la suscripción
+
+Cuando una sesión choca con el límite de 5 horas o el semanal, retomarla después cuesta todo su contexto: la caché del prompt ya venció y la primera respuesta vuelve a escribirla entera (en una sesión real, 341k tokens). El plugin se adelanta:
+
+| Momento | Claude Code | Codex |
+| :--- | :--- | :--- |
+| **90 %** (`warnPercent`) | Toast y la celda `limits` en rojo, una vez por ventana | Un aviso en el contexto |
+| **98 %** (`wrapPercent`) de cualquier ventana (`five_hour`, `seven_day`, `spend_limit`) | En la siguiente herramienta o prompt, el modelo recibe la orden de cerrar: `PROGRESS.md` con un Next step que sirva de prompt para retomar en frío, y terminar el turno. Sin handoff vinculado, se le pide crearlo | Igual, leído del `rate_limits` del rollout (`transcript_path`) |
+| **Fin del turno** | `Stop` retiene una sola vez si `PROGRESS.md` no cambió; luego suelta aunque quede Next step. La sesión se compacta desde el handoff (sin llamar al modelo, no gasta cuota) | `Stop` retiene una vez y suelta; Codex compacta por su cuenta |
+| **Reinicio** | Si llega en menos de `resumeMaxHours` (5 h), el plugin envía el prompt de continuación un minuto después. Si está más lejos (el semanal), lo deja escrito en la caja del prompt y continúas tú. Un turno tuyo, o la reanudación propia de Claude Code, cancela el envío del plugin | Continúas tú desde el Next step |
+
+**Subagentes en curso** (solo Claude Code): el plugin mide el ritmo de consumo de la última media hora. Si la cuota que queda a ese ritmo es menor que `stopAgentsMinutes` (5 min), le pide al modelo detenerlos con `TaskStop` y anotar qué hacía cada uno; si alcanza, que los espere con `Phase: external-wait`.
+
+La reanudación vive en el proceso de Claude Code: si cierras la terminal, no hay reanudación y continúas tú (el handoff y la sesión compactada siguen ahí). Cada paso queda en `events.jsonl` (`limit.warn`, `limit.wrap`, `limit.told`, `limit.hold`, `limit.compact`, `limit.resume.armed`, `limit.prompt`, `limit.resume`, `limit.clear`).
+
 ## Configuración por proyecto (opcional)
 
 `.claude/session-handoff.json` en la raíz del proyecto. Todo es opcional; sin el archivo, el plugin usa los valores por defecto.
@@ -111,7 +126,8 @@ last $0.50 · ⌀ $1.20   19 turns · ↓ 1.5M  ⌀ 3m 30s / turn  60M read  aft
   "closing": "Status es done: confirma el merge y cierra el worktree con `devtools worktree close`.",
   "phases": {
     "verification": "Fase verification: corre la batería de 03-verificacion-final.md de la spec."
-  }
+  },
+  "usageLimit": { "warnPercent": 90, "wrapPercent": 98, "resumeMaxHours": 5, "stopAgentsMinutes": 5, "autoResume": true }
 }
 ```
 
@@ -123,6 +139,7 @@ last $0.50 · ⌀ $1.20   19 turns · ↓ 1.5M  ⌀ 3m 30s / turn  60M read  aft
 | `decisionsDir` / `pendingDir` | `DECISIONS.md` / `NOTES.md` del handoff | Dónde pide anotar las decisiones y lo diferido |
 | `closing` | texto genérico | La instrucción de cierre con `Status: done` |
 | `phases` | texto genérico por fase | Reemplaza la instrucción de una fase (`implementation`, `verification`, `integration`, `external-wait`, `closing`) |
+| `usageLimit` | 90 / 98 / 5 h / 5 min / `true` | Cuándo avisar y cuándo cerrar ante el límite de uso, hasta cuántas horas de espera reanuda solo, con cuántos minutos de cuota detiene los subagentes, y `autoResume: false` para que solo deje el prompt en la caja (ver [Límite de uso](#límite-de-uso-de-la-suscripción)) |
 
 Con cada mensaje, el plugin recuerda cómo escribir el handoff: con la herramienta de archivos (no con `echo` ni `cat`), al empezar, tras cada commit o decisión y antes de una corrida larga, breve (menos de 60 líneas por archivo), con la spec enlazada y sin secretos ni datos personales.
 
@@ -144,6 +161,7 @@ claude --plugin-dir .         # probarlo en una sesión sin instalarlo
 
 El detalle de cada versión (síntoma, causa, prueba y lección), la vigilancia en sesiones reales y lo aprendido están en [docs/bitacora/](docs/bitacora/).
 
+* **0.6.0**: límite de uso de la suscripción: aviso al 90 %; al 98 % el turno cierra con el Next step listo, la sesión se compacta desde el handoff y retoma sola tras un reinicio cercano (o deja el prompt en la caja si está lejos). Decide si detener o esperar los subagentes según el ritmo de consumo. En Codex, aviso y cierre ordenado desde el `rate_limits` del rollout.
 * **0.5.4**: solo documentación: la instalación usa el marketplace `bypabloc-agents` (`bypabloc/agent-plugins`) y la introducción aclara que Node 20+ solo hace falta en Codex y Antigravity.
 * **0.5.5**: solo documentación: el README ya no nombra los proyectos donde nació el plugin.
 * **0.5.3**: un `Stop` que Codex continúa en el mismo turno vuelve a leer `PROGRESS.md`: una fase `external-wait` escrita tras un bloqueo ya libera, y sin cambios la parada llega al tope en vez de repetirse.

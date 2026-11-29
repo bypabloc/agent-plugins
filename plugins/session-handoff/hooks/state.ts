@@ -20,6 +20,10 @@ export type SessionState = {
   pendingCommits: string[]
   /** OpenCode: the next injection says the conversation was compacted. */
   compacted: boolean
+  /** Codex: windows already warned at warnPercent (`<kind>@<resetsAt>`). */
+  limitWarned: string[]
+  /** Codex: the window at wrapPercent, the PROGRESS.md when it began, whether the text was given and Stop held once. */
+  limitWrap: { key: string; progress: string | null; told: boolean; held: boolean } | null
   updatedAt: number
 }
 
@@ -29,7 +33,7 @@ export const stateDir = (store: string): string => `${handoffDir(store)}/.state`
 
 export const emptyState = (session: string, host: string): SessionState => ({
   v: 1, session, host, headAtStart: null, lastStop: null, lastStopTurn: null, lastStopOutcome: null, lastStopAt: null,
-  pendingCommits: [], compacted: false, updatedAt: 0,
+  pendingCommits: [], compacted: false, limitWarned: [], limitWrap: null, updatedAt: 0,
 })
 
 export async function loadState(io: Io, store: string, session: string, host: string): Promise<SessionState> {

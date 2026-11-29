@@ -26,6 +26,19 @@ export const nodeIo: Io = {
       })),
     )
   },
+  tail: async (file, bytes) => {
+    const handle = await fs.open(file, 'r').catch(() => null)
+    if (!handle) return null
+    try {
+      const { size } = await handle.stat()
+      const length = Math.min(size, bytes)
+      const buffer = Buffer.alloc(length)
+      await handle.read(buffer, 0, length, size - length)
+      return buffer.toString('utf8')
+    } finally {
+      await handle.close()
+    }
+  },
   git: (cwd, args) =>
     new Promise(resolve => {
       execFile('git', args, { cwd, timeout: GIT_TIMEOUT_MS, windowsHide: true }, (error, stdout) =>
