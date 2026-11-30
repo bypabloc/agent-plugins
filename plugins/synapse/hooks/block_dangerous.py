@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import json
 import math
+import glob
 import os
 import re
 import shlex
@@ -63,6 +64,8 @@ import hosts  # noqa: E402
 
 from datetime import datetime
 
+from protect_files import CREDENTIAL_FILE_RE
+from common import ASK_PATTERNS as CONFIG_PATH_PATTERNS
 from common import (
     HARMLESS_DEVICES,
     REDIRECT_GLUED_RE,
@@ -70,7 +73,10 @@ from common import (
     SCRATCHPAD_RE,
     TMP_SEGMENT_RE,
     ShellVars,
+    BUILD_ARTIFACT_DIRS,
     allowed_roots,
+    is_env_file,
+    linked_worktrees,
     emit_block,
     emit_decision,
     expand_word,
@@ -1109,6 +1115,86 @@ def _only_reads_approvals(command: str, cwd: str) -> bool:
     return is_read_only(command, cwd, allowed_roots(cwd) + (state,))
 
 
+# ---------------------------------------------------------------- borrado dentro de un worktree enlazado (1.9.0)
+
+# Lo que no tiene vuelta atras aunque este en un worktree: el repositorio y sus hooks, las instrucciones y la
+# configuracion de los agentes e IDE, el estado de session-handoff y las credenciales. Su borrado siempre pide confirmacion.
+GIT_META_NAMES = {".git", ".githooks", ".git-hooks", ".husky"}
+HANDOFF_STATE_RE = re.compile(r"(^|/)tmp/handoff(/|$)")
+INSTRUCTION_FILE_NAMES = {"agents.md", "claude.md", "gemini.md", ".mcp.json"}
+# Dependencias y artefactos de build: regenerables, no se revisan archivo por archivo
+REGENERABLE_NAMES = set(BUILD_ARTIFACT_DIRS) | {"node_modules", ".venv"}
+WALK_LIMIT = 20000  # mas entradas que esto: se pide confirmacion en vez de revisarlas todas
+GLOB_CHARS_RE = re.compile(r"[*?\[]")
+
+
+def _unrecoverable_path(path: str) -> str | None:
+    """Motivo por el que borrar esta ruta no tiene vuelta atras; None si no es de ese tipo."""
+    norm = path.replace("\\", "/")
+    parts = [p.lower() for p in norm.split("/") if p]
+    if any(p in GIT_META_NAMES for p in parts):
+        return "el repositorio git o sus hooks"
+    if HANDOFF_STATE_RE.search(norm.lower()):
+        return "el estado de session-handoff"
+    if parts and parts[-1] in INSTRUCTION_FILE_NAMES:
+        return "las instrucciones del agente"
+    if any(pat in norm + "/" for pat in CONFIG_PATH_PATTERNS):
+        return "la configuracion o las reglas de un agente o IDE"
+    if CREDENTIAL_FILE_RE.search(norm) or is_env_file(norm):
+        return "credenciales o variables de entorno"
+    return None
+
+
+def _unrecoverable_in(path: str) -> str | None:
+    """Motivo si borrar la ruta, o algo que contiene, no tiene vuelta atras. Recorre directorios con tope."""
+    reason = _unrecoverable_path(path)
+    if reason or os.path.islink(path) or not os.path.isdir(path):
+        return reason
+    if os.path.basename(path.rstrip("/\\")) in REGENERABLE_NAMES:
+        return None
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(path):
+        for name in dirnames + filenames:
+            seen += 1
+            if seen > WALK_LIMIT:
+                return "demasiados archivos para revisarlos"
+            reason = _unrecoverable_path(os.path.join(dirpath, name))
+            if reason:
+                return reason
+        dirnames[:] = [d for d in dirnames if d not in REGENERABLE_NAMES]
+    return None
+
+
+def _concrete_paths(candidates: list[str]) -> list[str]:
+    """Rutas que el borrado tocaria: los globs se expanden contra el disco. Un glob sin coincidencias se conserva
+    como ruta literal para que tambien se revise."""
+    out: list[str] = []
+    for candidate in candidates:
+        if GLOB_CHARS_RE.search(candidate):
+            out.extend(sorted(glob.glob(candidate)) or [candidate])
+        else:
+            out.append(candidate)
+    return out
+
+
+def _inside_linked_worktree(path: str, linked: tuple[str, ...]) -> bool:
+    """Ruta estrictamente dentro de un worktree enlazado (la raiz no cuenta: contiene el .git del worktree)."""
+    if os.path.islink(path):
+        return False
+    real = os.path.normcase(os.path.realpath(path))
+    return any(real.startswith(os.path.normcase(root).rstrip(os.sep) + os.sep) for root in linked)
+
+
+def _worktree_delete_ok(paths: list[str], cwd: str) -> bool:
+    """True si todas las rutas estan dentro de un worktree enlazado y ninguna es irrecuperable."""
+    linked = linked_worktrees(cwd)
+    if not linked or not paths:
+        return False
+    return all(
+        _inside_linked_worktree(p, linked) and _unrecoverable_in(os.path.realpath(p)) is None for p in paths
+    )
+
+
 def evaluate_command_safety(command: str, cwd: str) -> None:
     """Evalúa el comando: bloqueos deterministas → confirmaciones deterministas → auto-allow → Laya (solo ask)."""
     if not command.strip():
@@ -1141,11 +1227,14 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
     prev_cwd: str | None = None
     variables: ShellVars = {}
     destructive_targets: list[str] = []
+    protected_targets: list[str] = []  # objetivos que no tienen vuelta atras: nunca se aprueban sin preguntar
+    wt_paths: list[str] = []  # rutas concretas de los objetivos, para la aprobacion dentro de un worktree
     recoverable_targets: list[str] = []
     git_refs: list[str] = []
     system_tmp_redirects: list[str] = []
     all_targets_disposable = True
     all_targets_safe = True  # desechables o recuperables con git checkout
+    others_ok = True  # ningun otro sub-comando escribe o ejecuta: sin eso no se puede aprobar el comando entero
     has_destructive_cmd = False
     for sc in extract_bash_tokens(command):
         if track_variables(sc, variables, eff_cwd):
@@ -1194,10 +1283,12 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                     )
         if cmd not in DESTRUCTIVE_CMDS and not (is_routine(sc) or is_read_only(sc, eff_cwd or cwd, roots)):
             all_targets_safe = False  # el auto-allow recuperable no puede aprobar de rebote otro sub-comando
+            others_ok = False
         if cmd in DESTRUCTIVE_CMDS:
             has_destructive_cmd = True
             if not paths:
                 all_targets_disposable = all_targets_safe = False
+                others_ok = False
             for p in paths:
                 destructive_targets.append(p)
                 candidates = resolve_candidates(p, variables, eff_cwd)
@@ -1208,6 +1299,11 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                     is_disposable_target(c, eff_cwd or os.path.dirname(c)) or is_git_recoverable(c, eff_cwd or os.path.dirname(c))
                     for c in candidates or []
                 )
+                # Lo que no tiene vuelta atras (.git, hooks, reglas, handoff, credenciales) jamas se aprueba en silencio
+                concrete = _concrete_paths(candidates or [])
+                if not concrete or through_link or any(_unrecoverable_in(os.path.realpath(c)) for c in concrete):
+                    protected_targets.append(p)
+                wt_paths += concrete
                 all_targets_disposable = all_targets_disposable and disposable
                 all_targets_safe = all_targets_safe and (disposable or recoverable)
                 if recoverable:
@@ -1250,13 +1346,13 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
 
     # 4. Borrado exclusivamente de temporales desechables: aprobado sin preguntar
     targets = ", ".join(destructive_targets)
-    if has_destructive_cmd and all_targets_disposable and destructive_targets:
+    if has_destructive_cmd and all_targets_disposable and destructive_targets and not protected_targets:
         _decide("allow", f"Auto-aprobado: todos los objetivos son temporales desechables ({targets}).", targets, "structure.disposable_delete",
                 evidence={"targets": destructive_targets})
 
     # 4b. Borrado de contenido commiteado sin cambios locales: git lo restaura idéntico, no hace falta preguntar.
     #     El recordatorio va como additionalContext para que la sesión sepa cómo deshacerlo.
-    if has_destructive_cmd and all_targets_safe and recoverable_targets:
+    if has_destructive_cmd and all_targets_safe and recoverable_targets and not protected_targets:
         # Rutas absolutas con -C al repo dueño: el hint funciona tras un `cd` y en repos anidados o submódulos
         hint = " && ".join(
             f"git -C {shlex.quote(os.path.dirname(t))} checkout HEAD -- {shlex.quote(t)}" for t in dict.fromkeys(recoverable_targets)
@@ -1265,8 +1361,13 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                 evidence={"targets": destructive_targets, "recoverable": recoverable_targets},
                 context=f"Synapse: se puede hacer git checkout para recuperar el archivo ({hint}).")
 
+    # 5a. Borrado dentro de un worktree enlazado, sin nada que no tenga vuelta atras: aprobado (1.9.0)
+    if has_destructive_cmd and destructive_targets and others_ok and not protected_targets and _worktree_delete_ok(wt_paths, cwd):
+        _decide("allow", f"Auto-aprobado: borrado dentro de un worktree enlazado, sin .git, hooks, reglas, handoff ni credenciales ({targets}).",
+                targets, "structure.worktree_delete", evidence={"targets": destructive_targets, "paths": wt_paths})
+
     # 5. Borrado de archivos permanentes: la confirmación es segura, Laya no cambiaría la decisión
-    if has_destructive_cmd and not all_targets_disposable:
+    if has_destructive_cmd and (not all_targets_disposable or protected_targets):
         _decide("ask", f"El comando intenta eliminar archivos permanentes o fuera de tmp/ ({targets}). Se requiere confirmación explícita.",
                 targets, "structure.permanent_delete", evidence={"targets": destructive_targets})
 
