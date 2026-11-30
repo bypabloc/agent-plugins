@@ -31,3 +31,5 @@ Lecciones que valen más allá de una versión. Cada una nombra dónde se aprend
 13. Una excepción por ruta se mide con el mismo alcance que el resto de la protección. Si un hook compara solo con la raíz de la sesión, un worktree hermano queda "fuera del proyecto" para él y bloquea escrituras normales (1.8.1).
 
 14. Una regla de auto-aprobación mira lo que el comando hace, no dónde aparece su ruta: leer el estado de aprobaciones no aprueba nada (1.8.2). Una traducción de rutas (Git Bash) debe aplicarse en cada función que resuelve rutas, no solo en una (1.8.2).
+
+15. Un guardia de borrado decide por alcance y por irrecuperabilidad a la vez: solo por git pide lo que está en la carpeta de trabajo, y solo por ruta aprueba lo que no tiene vuelta atrás, como un handoff bajo tmp/ (1.9.0).

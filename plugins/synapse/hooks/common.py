@@ -873,6 +873,15 @@ def allowed_roots(cwd: str) -> tuple[str, ...]:
     return _roots_for(os.path.realpath(anchor), os.path.realpath(config_dir), override is None)
 
 
+def linked_worktrees(cwd: str) -> tuple[str, ...]:
+    """Worktrees enlazados del repo de la sesión: todos menos el checkout principal, que git lista primero."""
+    override = hosts.project_dir_override()
+    anchor = override or os.environ.get("CLAUDE_PROJECT_DIR") or cwd
+    listed = [line[len("worktree "):] for line in _git_lines(os.path.realpath(anchor), "worktree", "list", "--porcelain")
+              if line.startswith("worktree ")]
+    return tuple(os.path.realpath(path) for path in listed[1:])
+
+
 def claude_memory_dir(project_dir: str, config_dir: str) -> str:
     """Carpeta de memoria que Claude Code usa para un proyecto (la ruta con todo lo no alfanumérico como '-')."""
     return os.path.join(config_dir, "projects", re.sub(r"[^A-Za-z0-9]", "-", project_dir), "memory")

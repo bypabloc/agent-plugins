@@ -1,0 +1,94 @@
+"""structure.permanent_delete: borrar dentro de un worktree enlazado se aprueba, salvo lo que no tiene vuelta atras.
+
+Traza real (WSL, 2026-11-30): la sesion de un worktree pidio confirmacion para borrar salidas grabadas de tests con
+cambios locales sin commit, que el propio agente habia generado. Dentro del worktree se permite todo, salvo .git y sus
+hooks, las reglas y configuracion de agentes, los handoff de session-handoff, las credenciales y la raiz del worktree.
+Ver docs/bitacora/versiones/1.9.0.md.
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+import block_dangerous
+import common
+from support import GIT_REPOS_DIR, make_git_repo, remove_tree, run_in_process
+
+GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+
+
+@pytest.fixture
+def repos(monkeypatch):
+    """Repo principal con un worktree enlazado en `<repo>-worktrees/`, como lo crea el flujo del monorepo."""
+    main = make_git_repo(
+        "borrado_worktree",
+        tracked={
+            ".gitignore": "tmp/\n.env*\n",
+            "a.txt": "x\n",
+            "src/app.ts": "app\n",
+            "AGENTS.md": "# reglas\n",
+            ".claude/settings.json": "{}\n",
+            ".claude/hooks/h.py": "print(1)\n",
+            "tests/e2e/generados-x/a.ts": "a\n",
+            "tests/e2e/_api/generados-x-x.json": "{}\n",
+            "tests/e2e/_api/generados-x-y.json": "{}\n",
+        },
+        untracked={},
+    )
+    subprocess.run([*GIT, "-C", str(main), "commit", "-qm", "init"], check=True)
+    sibling = main.parent / (main.name + "-worktrees")
+    remove_tree(sibling)
+    wt = sibling / "rama"
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*GIT, "-C", str(main), "worktree", "add", "-q", "-b", "rama", str(wt)], check=True)
+    # Cambios locales sin commit en el worktree, como los deja una sesion
+    (wt / "tests/e2e/generados-x/a.ts").write_text("cambiado\n")
+    (wt / "tests/e2e/_api/generados-x-x.json").write_text('{"v": 2}\n')
+    # Ignorados dentro del worktree: un handoff, un clip temporal y un .env
+    (wt / "tmp" / "handoff" / "trabajo").mkdir(parents=True)
+    (wt / "tmp" / "handoff" / "trabajo" / "PROGRESS.md").write_text("Status: in-progress\n")
+    (wt / "tmp" / "media").mkdir(parents=True)
+    (wt / "tmp" / "media" / "clip.mp4").write_text("v\n")
+    (wt / ".env.local").write_text("X=1\n")
+    # Cambio local tambien en el checkout principal: ahi no es un worktree enlazado
+    (main / "tests/e2e/generados-x/a.ts").write_text("cambio principal\n")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(main))
+    monkeypatch.setattr(block_dangerous, "should_use_laya", lambda hook=None: False)
+    common.allowed_roots.cache_clear()
+    return {"main": main, "wt": wt}
+
+
+def decide(command: str, cwd) -> str:
+    result = run_in_process(
+        "block_dangerous", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
+    )
+    if result.exit_code == 2:
+        return "block"
+    return result.decision or "pass"
+
+
+@pytest.mark.parametrize(
+    ("command", "lugar", "expected"),
+    [
+        pytest.param("rm -rf tests/e2e/generados-x", "wt", "allow", id="carpeta_con_cambios_locales"),
+        pytest.param("rm -f tests/e2e/_api/generados-x-*.json", "wt", "allow", id="glob_en_worktree"),
+        pytest.param("rm -f tests/e2e/_api/generados-x-x.json", "wt", "allow", id="archivo_modificado"),
+        pytest.param("rm -rf tmp/media", "wt", "allow", id="tmp_sin_handoff_sigue_permitido"),
+        pytest.param("rm -rf tmp/handoff/trabajo", "wt", "ask", id="handoff_ignorado"),
+        pytest.param("rm -rf tmp", "wt", "ask", id="tmp_que_contiene_handoff"),
+        pytest.param("rm -f .env.local", "wt", "ask", id="credenciales_ignoradas"),
+        pytest.param("rm -f AGENTS.md", "wt", "ask", id="instrucciones_del_agente"),
+        pytest.param("rm -rf .claude/hooks", "wt", "ask", id="hooks_del_agente"),
+        pytest.param("rm -f .claude/settings.json", "wt", "ask", id="configuracion_del_agente"),
+        pytest.param("rm -rf .git", "wt", "ask", id="git_del_worktree"),
+        pytest.param("rm -rf .", "wt", "ask", id="raiz_del_worktree"),
+        pytest.param("rm -rf tests/e2e/generados-x", "main", "ask", id="repo_principal_no_es_worktree"),
+        pytest.param("make build && rm -rf tests/e2e/generados-x", "wt", "ask", id="otro_subcomando_no_trivial"),
+        pytest.param("rm -rf ../../outside", "wt", "block", id="fuera_del_proyecto"),
+        pytest.param("rm -rf tests/e2e/generados-x && rm -rf tmp/handoff/trabajo", "wt", "ask", id="mezcla_con_handoff"),
+    ],
+)
+def test_borrado_en_worktree(repos, command: str, lugar: str, expected: str) -> None:
+    assert decide(command, repos[lugar]) == expected
