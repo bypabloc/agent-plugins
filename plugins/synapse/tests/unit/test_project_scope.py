@@ -69,7 +69,7 @@ CASES = [
     pytest.param("cd {out} && rm -rf x", ".", ".", "block", id="cd_fuera"),
     # Variables resueltas dentro del proyecto: el flujo normal (temporales auto-aprobados)
     pytest.param('p=tmp/cache; rm -rf "$p"', ".", ".", "allow", id="variable_en_tmp"),
-    pytest.param('cd tmp && for p in * .[!.]*; do [ -e "$p" ] || continue; rm -rf -- "$p"; done', ".", ".", "allow", id="glob_en_tmp"),
+    pytest.param('cd tmp && for p in * .[!.]*; do [ -e "$p" ] || continue; rm -rf -- "$p"; done', ".", ".", "ask", id="glob_en_tmp_con_worktree_enlazado"),  # tmp/ contiene un worktree: su .git no tiene vuelta atras (1.9.0)
     pytest.param('cd tmp && for p in .*; do rm -rf "$p"; done', ".", ".", "ask", id="glob_punto_puede_ser_el_padre"),
     pytest.param("cd .. && rm -rf tmp/x", "client", ".", "allow", id="subir_a_la_raiz_git"),
     # Variables no resolubles: no se bloquean (bash las necesita), solo pierden el auto-allow
