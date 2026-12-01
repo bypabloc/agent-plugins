@@ -66,6 +66,7 @@ from datetime import datetime
 
 from protect_files import CREDENTIAL_FILE_RE
 from common import ASK_PATTERNS as CONFIG_PATH_PATTERNS
+import trusted_commands
 from common import (
     HARMLESS_DEVICES,
     REDIRECT_GLUED_RE,
@@ -1343,6 +1344,14 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
         log_step("regex.ask", result="match", pattern=pat)
         _decide("ask", f"Operación difícil de revertir (patrón: {pat}). Se requiere confirmación explícita.", command, "regex.ask", evidence={"pattern": pat})
     log_step("regex.ask", result="no_match", checked=len(ASK_PATTERNS))
+
+    # 3b. Comandos de confianza (tabla en trusted_commands.py). Un allow salta el sistema de permisos de Claude Code,
+    #     por eso solo entran formas exactas: ver la tabla y su prueba.
+    trusted = trusted_commands.match(command, cwd)
+    if trusted:
+        log_step("trusted", result="match", id=trusted.id)
+        _decide("allow", f"Auto-aprobado: {trusted.reason}.", command, "structure.trusted_command", evidence={"trusted": trusted.id})
+    log_step("trusted", result="no_match")
 
     # 4. Borrado exclusivamente de temporales desechables: aprobado sin preguntar
     targets = ", ".join(destructive_targets)

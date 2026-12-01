@@ -1,0 +1,74 @@
+"""Comandos de confianza: `devtools/run.ts env set|unset` sobre test o local no pide confirmación.
+
+Traza real (WSL, 2026-12-01): un agente en un worktree ejecutó `cd <worktree> && bun devtools/run.ts env set --env=test ...`
+y Claude Code pidió permiso. Synapse no objetó (pass): ningún patrón del comando es peligroso. El `cd` previo impide
+que la regla de allow de Claude Code (`Bash(bun devtools/run.ts env set:*)`) encaje. Synapse aprueba aquí solo las
+formas exactas de la tabla de hooks/trusted_commands.py. Ver docs/bitacora/versiones/1.10.0.md.
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+from support import make_git_repo, remove_tree, run_in_process
+
+GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+
+
+@pytest.fixture
+def repos(monkeypatch):
+    """Repo principal con un worktree enlazado en `<repo>-worktrees/`, como lo crea el flujo del monorepo."""
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    main = make_git_repo("devtools_env", tracked={"README.md": "x\n", ".gitignore": "tmp/\n"}, untracked={})
+    subprocess.run([*GIT, "-C", str(main), "commit", "-qm", "init"], check=True)
+    sibling = main.parent / (main.name + "-worktrees")
+    remove_tree(sibling)
+    wt = sibling / "06-inventory"
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([*GIT, "-C", str(main), "worktree", "add", "-q", "-b", "rama", str(wt)], check=True)
+    outside = main.parent / "fuera-del-repo"
+    outside.mkdir(parents=True, exist_ok=True)
+    return {"wt": wt.as_posix(), "outside": outside.as_posix()}
+
+
+def decide(command: str, cwd: str) -> str:
+    result = run_in_process("block_dangerous", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd})
+    if result.exit_code == 2:
+        return "block"
+    return result.decision or "pass"
+
+
+ALLOW = [
+    pytest.param("cd {wt} && bun devtools/run.ts env set --env=test --group=server --key=DOMAIN --value=local.tilinela.com", id="set_test_con_cd"),
+    pytest.param("cd {wt} && bun devtools/run.ts env set --env=local --group=cli --key=DOMAIN --value=local.tilinela.com", id="set_local_con_cd"),
+    pytest.param("bun devtools/run.ts env unset --env=test --group=cli --key=DOMAIN", id="unset_test_sin_cd"),
+    pytest.param("bun devtools/run.ts env set --env test --group=server --key=DOMAIN --value=v", id="bandera_con_espacio"),
+]
+
+NO_ALLOW = [
+    pytest.param("bun devtools/run.ts env set --env=prod --group=server --key=DOMAIN --value=v", id="prod_no"),
+    pytest.param("bun devtools/run.ts env set --env=prod --group=test --key=DOMAIN --value=local", id="test_en_otra_bandera_no_cuenta"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v; echo listo", id="encadenado_con_punto_y_coma"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=$(id)", id="sustitucion"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v | tee out.txt", id="tuberia"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v > out.txt", id="redireccion"),
+    pytest.param("bun devtools/run.ts env set --env=test --force --key=DOMAIN", id="bandera_desconocida"),
+    pytest.param("bun devtools/run.ts env set --key=DOMAIN --value=v", id="sin_entorno"),
+    pytest.param("bun devtools/run.ts env set --env=test --env=prod --key=DOMAIN", id="bandera_repetida"),
+    pytest.param("cd {outside} && bun devtools/run.ts env set --env=test --key=DOMAIN --value=v", id="cd_fuera_del_repo"),
+    pytest.param("cd {wt} && bun devtools/run.ts env set --env=test --key=DOMAIN --value=v && echo listo", id="tres_partes"),
+    pytest.param("bun devtools/run.ts ops-users --env=test", id="otro_subcomando"),
+    pytest.param("bun devtools/run.ts env list --env=test", id="lectura_fuera_de_la_tabla"),
+]
+
+
+@pytest.mark.parametrize("command", ALLOW)
+def test_env_test_o_local_se_aprueba(repos, command: str) -> None:
+    assert decide(command.format(**repos), repos["wt"]) == "allow"
+
+
+@pytest.mark.parametrize("command", NO_ALLOW)
+def test_lo_que_no_encaja_no_se_aprueba(repos, command: str) -> None:
+    assert decide(command.format(**repos), repos["wt"]) != "allow"

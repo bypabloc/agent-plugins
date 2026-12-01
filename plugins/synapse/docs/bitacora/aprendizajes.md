@@ -33,3 +33,7 @@ Lecciones que valen más allá de una versión. Cada una nombra dónde se aprend
 14. Una regla de auto-aprobación mira lo que el comando hace, no dónde aparece su ruta: leer el estado de aprobaciones no aprueba nada (1.8.2). Una traducción de rutas (Git Bash) debe aplicarse en cada función que resuelve rutas, no solo en una (1.8.2).
 
 15. Un guardia de borrado decide por alcance y por irrecuperabilidad a la vez: solo por git pide lo que está en la carpeta de trabajo, y solo por ruta aprueba lo que no tiene vuelta atrás, como un handoff bajo tmp/ (1.9.0).
+
+16. Un `allow` de un hook salta los permisos del host: solo debe cubrir formas exactas, con una lista explícita de lo que no debe aprobar (1.10.0).
+
+17. Una prueba de "no aprueba" debe aislar su caso: si otra regla ya aprueba una parte del comando (un `rm -rf tmp` dentro de un worktree es un temporal desechable), la prueba mide la regla equivocada (1.10.0).
