@@ -198,3 +198,13 @@ test('git log -1 counts as the commit that just ran only while it is fresh', () 
   expect(freshCommit('', now)).toBeNull()
   expect(freshCommit('abc1234', now)).toBeNull()
 })
+
+test('un merge o un commit de GitHub no cuentan como el commit que acaba de correr', () => {
+  // Traza real (WSL, 2026-12-03): un git commit falló con la salida redirigida en un worktree recién creado desde
+  // origin/dev; su HEAD era el merge del PR que GitHub hizo 4 min antes, y el hook pidió anotarlo.
+  const now = 1_700_000_000_000
+  expect(freshCommit('8284ad6 1699999800 noreply@github.com 87a5694 c95c85c', now)).toBeNull()
+  expect(freshCommit('8284ad6 1699999800 dev@example.com 87a5694 c95c85c', now)).toBeNull()
+  expect(freshCommit('5e56964 1699999800 noreply@github.com 87a5694', now)).toBeNull() // squash de GitHub
+  expect(freshCommit('28e032b 1699999800 dev@example.com 2e7bef0', now)).toBe('28e032b')
+})

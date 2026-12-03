@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.0'
+export const VERSION = '0.6.1'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -393,13 +393,24 @@ export function commitHash(stdout: string): string | null {
 /** How old HEAD may be for `git log -1` to count as the commit that just ran (a `-q` commit has no hash in its output). */
 export const FRESH_COMMIT_SECONDS = 600
 
+/** `git log -1` format for freshCommit: hash, committer time, committer email and parents. */
+export const FRESH_COMMIT_FORMAT = '--format=%h %ct %ce %p'
+
+/** Committer of the merges and squashes GitHub makes: never a commit this session ran. */
+const GITHUB_COMMITTER = 'noreply@github.com'
+
 /**
- * The hash in `git log -1 --format=%h %ct` when that commit is fresh, else null: a `git commit -q` that failed in a
- * hook leaves the old HEAD, and asking for it made the agent note someone else's commit (2026-11-21).
+ * The hash in `git log -1` (FRESH_COMMIT_FORMAT) when that commit is fresh, else null: a `git commit -q` that failed
+ * in a hook leaves the old HEAD, and asking for it made the agent note someone else's commit (2026-11-21). A merge or a
+ * commit by GitHub is never the one that just ran: in a worktree made from origin/dev right after a PR merge, a failed
+ * commit left that merge as a fresh HEAD (2026-12-03).
  */
 export function freshCommit(line: string, nowMs: number): string | null {
-  const m = /^([0-9a-f]{7,40})\s+(\d+)$/.exec(line.trim())
-  return m && nowMs / 1000 - Number(m[2]) <= FRESH_COMMIT_SECONDS ? m[1]! : null
+  const m = /^([0-9a-f]{7,40})\s+(\d+)(?:\s+(\S*@\S*))?((?:\s+[0-9a-f]{7,40})*)$/.exec(line.trim())
+  if (!m || nowMs / 1000 - Number(m[2]) > FRESH_COMMIT_SECONDS) return null
+  if (m[3]?.toLowerCase() === GITHUB_COMMITTER) return null
+  if (m[4]!.trim().split(/\s+/).filter(Boolean).length > 1) return null
+  return m[1]!
 }
 
 /**

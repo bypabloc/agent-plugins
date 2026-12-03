@@ -94,17 +94,25 @@ describe('stop', () => {
 
 describe('commits, prompt and PROGRESS.md', () => {
   test('a -q commit that failed in a hook does not ask for the old HEAD', async () => {
-    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct': '9883811 1700000000', 'log -1 --format=%h': '9883811' })
+    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '9883811 1700000000 dev@example.com a1b2c3d', 'log -1 --format=%h': '9883811' })
     const text = await actions.postTool({ ...ctx(io), now: 1_700_000_900_000,
       event: { tool: 'shell', command: 'git commit -q -m x', output: 'error: pre-commit failed' } }) // fmt: skip
     expect(text ?? '').not.toContain('9883811')
   })
 
   test('a -q commit that worked asks for its fresh hash', async () => {
-    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct': 'abc1234 1700000000' })
+    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': 'abc1234 1700000000 dev@example.com a1b2c3d' })
     const text = await actions.postTool({ ...ctx(io), now: 1_700_000_030_000,
       event: { tool: 'shell', command: 'git commit -q -m x', output: '' } }) // fmt: skip
     expect(text).toContain('abc1234')
+  })
+
+  test('a commit that failed in a worktree fresh from origin/dev does not ask for the PR merge GitHub made', async () => {
+    // Traza real (WSL, 2026-12-03): salida redirigida, EXIT=1, HEAD = merge del PR de hace 4 min.
+    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '8284ad6 1700000000 noreply@github.com 87a5694 c95c85c' })
+    const text = await actions.postTool({ ...ctx(io), now: 1_700_000_240_000,
+      event: { tool: 'shell', command: 'git commit -F msg.txt > log 2>&1; echo EXIT=$?', output: 'EXIT=1' } }) // fmt: skip
+    expect(text ?? '').not.toContain('8284ad6')
   })
   test('a commit asks for its hash until PROGRESS.md names it', async () => {
     const files = boundWorld()
