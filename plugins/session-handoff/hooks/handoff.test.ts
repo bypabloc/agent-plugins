@@ -211,6 +211,16 @@ test('un commit dentro de bash -c cuenta como commit y su cd manda', () => {
   expect(isCommit("echo 'git commit -m x'")).toBe(false)
 })
 
+test('un cd separado con ; también marca dónde corrió el commit', () => {
+  // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> ; git reset -q ; git add … ; git commit -q -F … > log 2>&1; …'.
+  const real = "bash -c 'cd /home/x/wt ; git reset -q ; git add -- a.ts ; git commit -q -F tmp/c.txt > tmp/l.log 2>&1; echo rc=$? ; git log --oneline -1'"
+  expect(isCommit(real)).toBe(true)
+  expect(commitDir(real, '/home/main')).toBe('/home/x/wt')
+  expect(commitDir('cd /home/x/wt; git commit -m x', '/home/main')).toBe('/home/x/wt')
+  expect(commitDir('cd /home/x/wt && cd sub ; git commit -m x', '/home/main')).toBe('/home/x/wt/sub')
+  expect(commitDir('git commit -m x ; cd /home/x/wt', '/home/main')).toBe('/home/main')
+})
+
 test('un merge o un commit de GitHub no cuentan como el commit que acaba de correr', () => {
   // Traza real (WSL, 2026-12-03): un git commit falló con la salida redirigida en un worktree recién creado desde
   // origin/dev; su HEAD era el merge del PR que GitHub hizo 4 min antes, y el hook pidió anotarlo.
