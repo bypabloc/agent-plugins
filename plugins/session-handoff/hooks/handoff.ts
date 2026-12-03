@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.2'
+export const VERSION = '0.6.3'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -438,7 +438,7 @@ export function commitDir(command: string, cwd: string): string {
   const gitC = new RegExp(String.raw`git\s+-C\s+${quoted}\s+commit\b`).exec(before)
   if (gitC) return join(cwd, pick(gitC))
   let dir = cwd
-  const cd = new RegExp(String.raw`(?:^|&&|;)\s*cd\s+${quoted}(?=\s*&&)`, 'g')
+  const cd = new RegExp(String.raw`(?:^|&&|;)\s*cd\s+${quoted}(?=\s*(?:&&|;))`, 'g')
   for (const m of mask.slice(0, before.length).matchAll(cd)) {
     const real = new RegExp(cd.source).exec(code.slice(m.index))
     if (real) dir = join(dir, pick(real))
