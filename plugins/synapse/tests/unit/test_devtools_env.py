@@ -45,6 +45,11 @@ ALLOW = [
     pytest.param("cd {wt} && bun devtools/run.ts env set --env=local --group=cli --key=DOMAIN --value=local.tilinela.com", id="set_local_con_cd"),
     pytest.param("bun devtools/run.ts env unset --env=test --group=cli --key=DOMAIN", id="unset_test_sin_cd"),
     pytest.param("bun devtools/run.ts env set --env test --group=server --key=DOMAIN --value=v", id="bandera_con_espacio"),
+    # Formas reales de la traza (WSL, 2026-12-02): ruta entre comillas, --yes y la salida recortada con tail.
+    pytest.param("cd '{wt}' && bun devtools/run.ts env set --env=test --group=server --key=DOMAIN --value=local.tilinela.com --yes 2>&1 | tail -3", id="real_comillas_yes_tail"),
+    pytest.param("cd '{wt}' && bun devtools/run.ts env set --env=test --group=server --key=GOOGLE_ISSUER --value=https://oidc.local.tilinela.com --yes 2>&1 | tail -2", id="real_url_tail"),
+    pytest.param("bash -c 'cd {wt} && bun devtools/run.ts env set --env=test --group=cli --key=DOMAIN --value=local.tilinela.com 2>&1 | tail -3'", id="real_bash_c"),
+    pytest.param("bun devtools/run.ts env set --env=local --key=DOMAIN --value=v | head -n 5", id="head_n"),
 ]
 
 NO_ALLOW = [
@@ -64,6 +69,15 @@ NO_ALLOW = [
     pytest.param("cd {wt} && bun devtools/run.ts env set --env=test --key=DOMAIN --value=v && echo listo", id="tres_partes"),
     pytest.param("bun devtools/run.ts ops-users --env=test", id="otro_subcomando"),
     pytest.param("bun devtools/run.ts env list --env=test", id="lectura_fuera_de_la_tabla"),
+    pytest.param("cd '{wt}' && bun devtools/run.ts env set --env=prod --key=DOMAIN --value=v --yes 2>&1 | tail -3", id="prod_con_tail"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v 2>&1 | tail -3 | sh", id="tail_y_otra_tuberia"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v 2>&1 | tail -3; rm -f x", id="tail_y_punto_y_coma"),
+    pytest.param("bun devtools/run.ts env set --env=test --key=DOMAIN --value=v | tail -f", id="tail_sin_numero"),
+    pytest.param("cd '{outside}' && bun devtools/run.ts env set --env=test --key=DOMAIN --value=v --yes", id="cd_con_comillas_fuera_del_repo"),
+    pytest.param("cd '$HOME' && bun devtools/run.ts env set --env=test --key=DOMAIN --value=v", id="cd_con_variable"),
+    pytest.param("bash -c 'bun devtools/run.ts env set --env=prod --key=DOMAIN --value=v'", id="bash_c_prod"),
+    pytest.param("bash -c 'bun devtools/run.ts env set --env=test --key=DOMAIN --value=v' && echo x", id="bash_c_encadenado"),
+    pytest.param("bun devtools/run.ts env set --env=test --yes=prod --key=DOMAIN", id="yes_con_valor"),
 ]
 
 
