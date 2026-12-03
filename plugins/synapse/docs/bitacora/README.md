@@ -16,6 +16,7 @@ la historia previa al monorepo; desde 1.7.1 son del monorepo.
 | Versión | Fecha | Commit | Resumen |
 | :--- | :--- | :--- | :--- |
 | [1.10.1](versiones/1.10.1.md) | 2026-12-01 | — | La tabla de comandos de confianza usa expresiones regulares ancladas; un valor de bandera que empieza por `--` ya no se aprueba |
+| [1.10.2](versiones/1.10.2.md) | 2026-12-02 | — | Los comandos de confianza aceptan la forma real del agente: `cd` con comillas, `--yes`, `2>&1 \| tail -N` y `bash -c` |
 | [1.10.0](versiones/1.10.0.md) | 2026-12-01 | — | El CLI de devtools sobre los entornos test y local se aprueba sin preguntar, solo en formas exactas (tabla `trusted_commands.py`) |
 | [1.9.0](versiones/1.9.0.md) | 2026-11-30 | — | Los borrados dentro de un worktree enlazado se aprueban, salvo `.git`, hooks, reglas, handoff y credenciales; el handoff dentro de `tmp/` ya pide confirmación |
 | [1.8.2](versiones/1.8.2.md) | 2026-11-29 | — | Leer el estado de aprobaciones (`ls`, `cat`) deja de bloquearse como auto-aprobación; las rutas `/x/` de Git Bash en Windows cuentan dentro del proyecto |
