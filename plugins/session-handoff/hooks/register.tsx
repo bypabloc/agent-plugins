@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, isCommit, longText, missingHashes,
+import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isCommit, longText, missingHashes,
   pendingText, progressFields, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
@@ -191,7 +191,7 @@ async function afterCommit<R extends { block?: string }>(
   }
   const now = await $.clock.now().catch(() => Date.now())
   const sha = commitHash(typeof stdout === 'string' ? stdout : '') ??
-    freshCommit(await ioOf($).git(commitDir(command, cwd), ['log', '-1', '--format=%h %ct']), now)
+    freshCommit(await ioOf($).git(commitDir(command, cwd), ['log', '-1', FRESH_COMMIT_FORMAT]), now)
   const state = await pending($, e.session_id, sha ? [sha] : [])
   const text = state && pendingText(state.work, state.missing)
   if (!state || !text) return result

@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.6.0";
+var VERSION = "0.6.1";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -333,9 +333,17 @@ function commitHash(stdout) {
   return /^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/m.exec(stdout)?.[1] ?? null;
 }
 var FRESH_COMMIT_SECONDS = 600;
+var FRESH_COMMIT_FORMAT = "--format=%h %ct %ce %p";
+var GITHUB_COMMITTER = "noreply@github.com";
 function freshCommit(line, nowMs) {
-  const m = /^([0-9a-f]{7,40})\s+(\d+)$/.exec(line.trim());
-  return m && nowMs / 1000 - Number(m[2]) <= FRESH_COMMIT_SECONDS ? m[1] : null;
+  const m = /^([0-9a-f]{7,40})\s+(\d+)(?:\s+(\S*@\S*))?((?:\s+[0-9a-f]{7,40})*)$/.exec(line.trim());
+  if (!m || nowMs / 1000 - Number(m[2]) > FRESH_COMMIT_SECONDS)
+    return null;
+  if (m[3]?.toLowerCase() === GITHUB_COMMITTER)
+    return null;
+  if (m[4].trim().split(/\s+/).filter(Boolean).length > 1)
+    return null;
+  return m[1];
 }
 function commitDir(command, cwd) {
   const quoted = String.raw`(?:"([^"]+)"|'([^']+)'|([^\s&;|]+))`;
@@ -625,7 +633,7 @@ async function afterTool(c, h) {
   if (c.event.tool === "shell") {
     if (!work || !isCommit(c.event.command))
       return null;
-    const sha = commitHash(c.event.output) ?? freshCommit(await c.io.git(commitDir(c.event.command, c.cwd), ["log", "-1", "--format=%h %ct"]), c.now ?? Date.now());
+    const sha = commitHash(c.event.output) ?? freshCommit(await c.io.git(commitDir(c.event.command, c.cwd), ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now());
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []));
     if (text)
       await logEvent(c.io, h.place.store, { event: "commit.remind", host: c.host, session: c.session, work });

@@ -37,7 +37,7 @@ function world(on: On, files: Record<string, string>, git: Record<string, string
       'rev-parse --path-format=absolute --git-common-dir': `${ROOT}/.git`,
       'branch --show-current': 'feature/012-x',
       'log -1 --format=%h': 'b0c1d2e',
-      'log -1 --format=%h %ct': `b0c1d2e ${Math.floor(Date.now() / 1000)}`,
+      'log -1 --format=%h %ct %ce %p': `b0c1d2e ${Math.floor(Date.now() / 1000)} dev@example.com a1b2c3d`,
     }
     const key = e.argv.slice(1).join(' ')
     const stdout = git[key] ?? out[key]
@@ -180,7 +180,7 @@ test('a git commit in Bash asks for its hash in PROGRESS.md until it is there', 
 
 test('a -q commit that failed in a hook does not ask for the old HEAD', async ($, on) => {
   // Seen 2026-11-21 in a project with Claude Code: the pre-commit hook failed, and the reminder asked for dev's HEAD 9883811
-  world(on, bound(), { 'log -1 --format=%h %ct': '9883811 1700000000', 'log -1 --format=%h': '9883811' })
+  world(on, bound(), { 'log -1 --format=%h %ct %ce %p': '9883811 1700000000 dev@example.com a1b2c3d', 'log -1 --format=%h': '9883811' })
   const failed = await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'git commit -q -m x' },
     tool_response: { stdout: 'error: script "loose-texts" exited with code 1' }, tool_use_id: 't9', session_id: SESSION }) // fmt: skip
   expect(failed.block ?? '').not.toContain('9883811')
