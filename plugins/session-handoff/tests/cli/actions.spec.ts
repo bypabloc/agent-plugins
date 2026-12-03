@@ -107,6 +107,14 @@ describe('commits, prompt and PROGRESS.md', () => {
     expect(text).toContain('abc1234')
   })
 
+  test('a commit inside bash -c with its output redirected asks for its fresh hash', async () => {
+    // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> && git commit -F … > log 2>&1; echo rc=$?' → stdout "rc=0".
+    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '5bc0b14 1700000000 dev@example.com 0ce36ac' })
+    const text = await actions.postTool({ ...ctx(io), now: 1_700_000_005_000,
+      event: { tool: 'shell', command: "bash -c 'cd /wt && git commit -F m.txt > log 2>&1; echo rc=$?'", output: 'rc=0' } }) // fmt: skip
+    expect(text).toContain('5bc0b14')
+  })
+
   test('a commit that failed in a worktree fresh from origin/dev does not ask for the PR merge GitHub made', async () => {
     // Traza real (WSL, 2026-12-03): salida redirigida, EXIT=1, HEAD = merge del PR de hace 4 min.
     const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '8284ad6 1700000000 noreply@github.com 87a5694 c95c85c' })

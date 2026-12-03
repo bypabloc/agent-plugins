@@ -199,6 +199,18 @@ test('git log -1 counts as the commit that just ran only while it is fresh', () 
   expect(freshCommit('abc1234', now)).toBeNull()
 })
 
+test('un commit dentro de bash -c cuenta como commit y su cd manda', () => {
+  // Traza real (WSL, 2026-12-03): el agente envolvió el commit en bash -c con la salida redirigida y el hook no lo vio.
+  const wrapped = "bash -c 'cd /home/x/wt && git commit -F tmp/commit-fix.txt > tmp/log 2>&1; echo rc=$?'"
+  expect(isCommit(wrapped)).toBe(true)
+  expect(commitDir(wrapped, '/home/main')).toBe('/home/x/wt')
+  expect(isCommit("cd /home/x/wt && bash -c 'git commit --amend -F m.txt'")).toBe(true)
+  expect(commitDir("cd /home/x/wt && bash -c 'git commit --amend -F m.txt'", '/home/main')).toBe('/home/x/wt')
+  expect(isCommit("sh -c \"git commit -m x\"")).toBe(true)
+  expect(isCommit("bash -c 'git log -1'")).toBe(false)
+  expect(isCommit("echo 'git commit -m x'")).toBe(false)
+})
+
 test('un merge o un commit de GitHub no cuentan como el commit que acaba de correr', () => {
   // Traza real (WSL, 2026-12-03): un git commit falló con la salida redirigida en un worktree recién creado desde
   // origin/dev; su HEAD era el merge del PR que GitHub hizo 4 min antes, y el hook pidió anotarlo.

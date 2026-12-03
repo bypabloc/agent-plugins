@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.1'
+export const VERSION = '0.6.2'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -380,8 +380,19 @@ const maskQuotes = (code: string): string =>
 const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+\S+\s+)*commit\b([^&;\n]*)/g
 
 /** Whether a Bash command makes a commit (not `git commit --help`, nor a text or a heredoc that names it). */
+/**
+ * `bash -c '…'` (or sh, zsh) unwrapped to the command it runs: an agent that redirects the commit output wraps it so,
+ * and the quotes hid the commit from the hook (2026-12-03).
+ */
+export function unwrapShells(command: string): string {
+  return command
+    .replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+'([^']*)'/g, (_, lead: string, inner: string) => lead + inner)
+    .replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+"((?:[^"\\]|\\.)*)"/g,
+      (_, lead: string, inner: string) => lead + inner.replace(/\\(["\\$`])/g, '$1'))
+}
+
 export function isCommit(command: string): boolean {
-  const calls = maskQuotes(withoutHeredocs(command)).matchAll(COMMIT_CALL)
+  const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL)
   return [...calls].some(m => !/--help|--dry-run/.test(m[1] ?? ''))
 }
 
@@ -419,7 +430,7 @@ export function freshCommit(line: string, nowMs: number): string | null {
  */
 export function commitDir(command: string, cwd: string): string {
   const quoted = String.raw`(?:"([^"]+)"|'([^']+)'|([^\s&;|]+))`
-  const code = withoutHeredocs(command)
+  const code = withoutHeredocs(unwrapShells(command))
   const mask = maskQuotes(code)
   const commit = new RegExp(COMMIT_CALL.source).exec(mask)
   const before = commit ? code.slice(0, commit.index + commit[0].length) : code
