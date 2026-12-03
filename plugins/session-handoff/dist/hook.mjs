@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.6.2";
+var VERSION = "0.6.3";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -359,7 +359,7 @@ function commitDir(command, cwd) {
   if (gitC)
     return join(cwd, pick(gitC));
   let dir = cwd;
-  const cd = new RegExp(String.raw`(?:^|&&|;)\s*cd\s+${quoted}(?=\s*&&)`, "g");
+  const cd = new RegExp(String.raw`(?:^|&&|;)\s*cd\s+${quoted}(?=\s*(?:&&|;))`, "g");
   for (const m of mask.slice(0, before.length).matchAll(cd)) {
     const real = new RegExp(cd.source).exec(code.slice(m.index));
     if (real)
