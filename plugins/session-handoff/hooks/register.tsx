@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isCommit, longText, missingHashes,
+import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText, missingHashes,
   pendingText, progressFields, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
@@ -122,12 +122,12 @@ async function refresh($: EngineInterface): Promise<void> {
 }
 
 /** The bound work and the commits of this session its PROGRESS.md does not name yet (the state is pruned). */
-async function pending($: EngineInterface, session: string, add: string[] = []) {
+async function pending($: EngineInterface, session: string, add: string[] = [], replaced = '') {
   const { io, place } = await here($)
   const work = await currentWork(io, place, session)
   if (!work) return null
   const landed = await landedCommits($, io)
-  const known = [...(await read($, pendingCommits)), ...(await storedPending($, session))]
+  const known = withoutReplaced([...(await read($, pendingCommits)), ...(await storedPending($, session))], replaced)
   const missing = missingHashes([...known, ...landed, ...add], await progressOf(io, place, work))
   await update($, pendingCommits, () => missing)
   await keepPending($, session, missing)
@@ -190,9 +190,11 @@ async function afterCommit<R extends { block?: string }>(
     return result
   }
   const now = await $.clock.now().catch(() => Date.now())
+  const dir = commitDir(command, cwd)
   const sha = commitHash(typeof stdout === 'string' ? stdout : '') ??
-    freshCommit(await ioOf($).git(commitDir(command, cwd), ['log', '-1', FRESH_COMMIT_FORMAT]), now)
-  const state = await pending($, e.session_id, sha ? [sha] : [])
+    freshCommit(await ioOf($).git(dir, ['log', '-1', FRESH_COMMIT_FORMAT]), now)
+  const replaced = isAmend(command) ? await ioOf($).git(dir, REPLACED_FORMAT) : ''
+  const state = await pending($, e.session_id, sha ? [sha] : [], replaced)
   const text = state && pendingText(state.work, state.missing)
   if (!state || !text) return result
   await logEvent(state.io, state.place.store, { event: 'commit.remind', session: e.session_id, work: state.work })

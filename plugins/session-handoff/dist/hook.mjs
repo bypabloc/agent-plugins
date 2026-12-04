@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.6.3";
+var VERSION = "0.6.4";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -331,6 +331,15 @@ function unwrapShells(command) {
 function isCommit(command) {
   const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL);
   return [...calls].some((m) => !/--help|--dry-run/.test(m[1] ?? ""));
+}
+function isAmend(command) {
+  const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL);
+  return [...calls].some((m) => /(?:^|\s)--amend\b/.test(m[1] ?? ""));
+}
+var REPLACED_FORMAT = ["log", "-g", "-1", "--skip=1", "--format=%h"];
+function withoutReplaced(hashes, replaced) {
+  const r = replaced.trim();
+  return r ? hashes.filter((h) => !(h.startsWith(r) || r.startsWith(h))) : hashes;
 }
 function commitHash(stdout) {
   return /^\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]/m.exec(stdout)?.[1] ?? null;
@@ -636,7 +645,10 @@ async function afterTool(c, h) {
   if (c.event.tool === "shell") {
     if (!work || !isCommit(c.event.command))
       return null;
-    const sha = commitHash(c.event.output) ?? freshCommit(await c.io.git(commitDir(c.event.command, c.cwd), ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now());
+    const dir = commitDir(c.event.command, c.cwd);
+    const sha = commitHash(c.event.output) ?? freshCommit(await c.io.git(dir, ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now());
+    if (isAmend(c.event.command))
+      h.state.pendingCommits = withoutReplaced(h.state.pendingCommits, await c.io.git(dir, REPLACED_FORMAT));
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []));
     if (text)
       await logEvent(c.io, h.place.store, { event: "commit.remind", host: c.host, session: c.session, work });

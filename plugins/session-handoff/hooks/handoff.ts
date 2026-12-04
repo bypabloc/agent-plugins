@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.3'
+export const VERSION = '0.6.4'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -394,6 +394,21 @@ export function unwrapShells(command: string): string {
 export function isCommit(command: string): boolean {
   const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL)
   return [...calls].some(m => !/--help|--dry-run/.test(m[1] ?? ''))
+}
+
+/** A `git commit --amend`: the commit it makes replaces HEAD, whose hash must stop being asked for (2026-12-04). */
+export function isAmend(command: string): boolean {
+  const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL)
+  return [...calls].some(m => /(?:^|\s)--amend\b/.test(m[1] ?? ''))
+}
+
+/** `git log -g -1 --skip=1`: the HEAD before the last reflog entry, i.e. the commit an amend replaced. */
+export const REPLACED_FORMAT = ['log', '-g', '-1', '--skip=1', '--format=%h']
+
+/** The pending hashes without the one an amend replaced (short or long, either way round). */
+export function withoutReplaced(hashes: string[], replaced: string): string[] {
+  const r = replaced.trim()
+  return r ? hashes.filter(h => !(h.startsWith(r) || r.startsWith(h))) : hashes
 }
 
 /** The short hash in `git commit` output (`[branch abc1234] msg`), or null with `-q`. */

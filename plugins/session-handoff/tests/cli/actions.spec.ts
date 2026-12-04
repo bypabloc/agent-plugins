@@ -123,6 +123,20 @@ describe('commits, prompt and PROGRESS.md', () => {
     expect(text).toContain('ff9c4ca')
   })
 
+  test('a --amend drops the hash it replaced and asks only for the new one', async () => {
+    // Traza real (WSL, 2026-12-04): 6c18c10 → --amend → fb94b99; el aviso seguía pidiendo 6c18c10.
+    const io = memoryIo(boundWorld(), {
+      'log -1 --format=%h %ct %ce %p': 'fb94b99 1700000000 dev@example.com 7695aec',
+      'log -g -1 --skip=1 --format=%h': '6c18c10',
+    })
+    await actions.postTool({ ...ctx(io), now: 1_700_000_000_000,
+      event: { tool: 'shell', command: 'git commit -m x', output: '[feat 6c18c10] x' } }) // fmt: skip
+    const text = await actions.postTool({ ...ctx(io), now: 1_700_000_005_000,
+      event: { tool: 'shell', command: "bash -c 'cd /wt ; git commit --amend -q -F m.txt > l 2>&1'", output: '' } }) // fmt: skip
+    expect(text).toContain('fb94b99')
+    expect(text).not.toContain('6c18c10')
+  })
+
   test('a commit that failed in a worktree fresh from origin/dev does not ask for the PR merge GitHub made', async () => {
     // Traza real (WSL, 2026-12-03): salida redirigida, EXIT=1, HEAD = merge del PR de hace 4 min.
     const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '8284ad6 1700000000 noreply@github.com 87a5694 c95c85c' })
