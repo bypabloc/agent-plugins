@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { BATCH_TEXT, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
+import { BATCH_TEXT, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
   progressFields, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
@@ -219,6 +219,17 @@ test('un cd separado con ; también marca dónde corrió el commit', () => {
   expect(commitDir('cd /home/x/wt; git commit -m x', '/home/main')).toBe('/home/x/wt')
   expect(commitDir('cd /home/x/wt && cd sub ; git commit -m x', '/home/main')).toBe('/home/x/wt/sub')
   expect(commitDir('git commit -m x ; cd /home/x/wt', '/home/main')).toBe('/home/main')
+})
+
+test('un --amend reemplaza el hash anterior: el viejo deja de estar pendiente', () => {
+  // Traza real (WSL, 2026-12-04): 6c18c10f se rehízo con --amend como fb94b996; el hook siguió pidiendo 6c18c10f.
+  expect(isAmend("bash -c 'cd /wt ; git commit --amend -q -F m.txt > l 2>&1'")).toBe(true)
+  expect(isAmend('git commit --amend --no-edit')).toBe(true)
+  expect(isAmend('git commit -m "no uses --amend"')).toBe(false)
+  expect(isAmend('git commit -m x')).toBe(false)
+  expect(withoutReplaced(['6c18c10f', 'abc1234'], '6c18c10')).toEqual(['abc1234'])
+  expect(withoutReplaced(['6c18c10', 'abc1234'], '6c18c10f')).toEqual(['abc1234'])
+  expect(withoutReplaced(['abc1234'], '')).toEqual(['abc1234'])
 })
 
 test('un merge o un commit de GitHub no cuentan como el commit que acaba de correr', () => {
