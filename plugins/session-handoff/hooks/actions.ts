@@ -4,7 +4,7 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isCommit, longText,
+  askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   missingHashes, pendingText, progressFields, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
@@ -143,8 +143,10 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
   const work = await currentWork(c.io, h.place, c.session)
   if (c.event.tool === 'shell') {
     if (!work || !isCommit(c.event.command)) return null
+    const dir = commitDir(c.event.command, c.cwd)
     const sha = commitHash(c.event.output) ??
-      freshCommit(await c.io.git(commitDir(c.event.command, c.cwd), ['log', '-1', FRESH_COMMIT_FORMAT]), c.now ?? Date.now())
+      freshCommit(await c.io.git(dir, ['log', '-1', FRESH_COMMIT_FORMAT]), c.now ?? Date.now())
+    if (isAmend(c.event.command)) h.state.pendingCommits = withoutReplaced(h.state.pendingCommits, await c.io.git(dir, REPLACED_FORMAT))
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []))
     if (text) await logEvent(c.io, h.place.store, { event: 'commit.remind', host: c.host, session: c.session, work })
     return text
