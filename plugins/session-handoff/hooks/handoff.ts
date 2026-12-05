@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.5'
+export const VERSION = '0.6.6'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -394,7 +394,8 @@ const withoutHeredocs = (command: string): string =>
 const maskQuotes = (code: string): string =>
   code.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, m =>m[0] + ' '.repeat(m.length - 2) + m[m.length - 1])
 
-const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+\S+\s+)*commit\b([^&;\n]*)/g
+// A `-C` or `-c` value may be quoted: maskQuotes blanks it to spaces, so `\S+` alone missed `git -C '<dir>' commit` (2026-12-05).
+const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
 
 /** Whether a Bash command makes a commit (not `git commit --help`, nor a text or a heredoc that names it). */
 /**

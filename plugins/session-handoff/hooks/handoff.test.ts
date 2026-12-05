@@ -227,6 +227,16 @@ test('un commit dentro de bash -c cuenta como commit y su cd manda', () => {
   expect(isCommit("echo 'git commit -m x'")).toBe(false)
 })
 
+test('un git -C con la ruta entre comillas también es un commit', () => {
+  // Seen 2026-12-05: two commits made as `git -C '<worktree>' commit -F … > '<worktree>'/tmp/x.log 2>&1` got no reminder.
+  const single = "git -C '/w/x' commit -F '/w/x/tmp/m.txt' > '/w/x'/tmp/p.log 2>&1"
+  const double = 'git -C "/w/x y" commit -m a'
+  expect(isCommit(single)).toBe(true)
+  expect(isCommit(double)).toBe(true)
+  expect(commitDir(single, '/cwd').replace(/\\/g, '/')).toMatch(/\/x$/)
+  expect(isCommit("git -C '/w/x' log -1")).toBe(false)
+})
+
 test('un cd separado con ; también marca dónde corrió el commit', () => {
   // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> ; git reset -q ; git add … ; git commit -q -F … > log 2>&1; …'.
   const real = "bash -c 'cd /home/x/wt ; git reset -q ; git add -- a.ts ; git commit -q -F tmp/c.txt > tmp/l.log 2>&1; echo rc=$? ; git log --oneline -1'"
