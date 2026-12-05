@@ -63,10 +63,12 @@ from common import (
     should_use_laya,
 )
 
-PASSWORD_PATTERN = r"(?i)password\s*[:=]\s*[\"']([^\"']{8,})[\"']"
+# El valor no cruza de línea: en un .po, la cadena de la clave cerraba y la firma tomaba la siguiente (2026-12-05).
+PASSWORD_PATTERN = r"(?i)password\s*[:=]\s*[\"']([^\"'\n]{8,})[\"']"
 HIGH_CONFIDENCE_PATTERNS = [
     (r"-----BEGIN (?:RSA|OPENSSH|DSA|EC|PGP)?\s?PRIVATE KEY-----", "Private cryptographic key"),
-    (r"sk-(?:proj-)?[a-zA-Z0-9_\-]{20,}", "OpenAI API Key format"),
+    # Empieza la palabra y lleva algún dígito: un slug de texto con la palabra risk no es una clave (2026-12-05).
+    (r"(?<![A-Za-z0-9])sk-(?:proj-)?(?=[A-Za-z0-9_\-]*\d)[a-zA-Z0-9_\-]{20,}", "OpenAI API Key format"),
     (r"sk-ant-(?:api\d{2}-)?[a-zA-Z0-9_\-]{20,}", "Anthropic API Key format"),
     (r"AIza[0-9A-Za-z\-_]{35}", "Google API / Gemini Key format"),
     (r"gh[pousr]_[a-zA-Z0-9]{36,255}", "GitHub Access Token"),
@@ -194,7 +196,8 @@ TEST_DATA_PATH_RE = re.compile(
 )
 SCRATCH_RE = re.compile(r"^/tmp/claude-[^/]*/")
 # Valor que es un marcador de plantilla y no una credencial: <seed-key>, ${DB_PASSWORD}, {{ secreto }}
-PLACEHOLDER_VALUE_RE = re.compile(r"<[^<>\s]+>|\$\{[^{}\s]+\}|\{\{[^{}]+\}\}")
+# Marcadores de plantilla: <valor>, ${VAR}, {{var}} y __GENERATE__ (los rellena una herramienta, no son credenciales).
+PLACEHOLDER_VALUE_RE = re.compile(r"<[^<>\s]+>|\$\{[^{}\s]+\}|\{\{[^{}]+\}\}|__[A-Z][A-Z0-9_]*__")
 
 
 def project_relative(path: str, cwd: str = "") -> str | None:
@@ -236,7 +239,10 @@ def signature_match(content: str, allowed_passwords: frozenset[str], test_data: 
             if test_data:
                 continue
             if any(
-                m.group(1) not in allowed_passwords and not PLACEHOLDER_VALUE_RE.fullmatch(m.group(1))
+                m.group(1) not in allowed_passwords
+                and not PLACEHOLDER_VALUE_RE.fullmatch(m.group(1))
+                # Un enum cuyo valor es la misma palabra clave no es una credencial.
+                and m.group(1).lower() != "password"
                 for m in re.finditer(pattern, content)
             ):
                 return desc

@@ -156,12 +156,37 @@ def synapse_log_dirs() -> list[Path]:
     return [d for d in dirs if d.is_dir()]
 
 
+def synapse_rows(log: Path) -> list[dict[str, Any]]:
+    """Las filas de una traza de Synapse que el resumen usa: entradas y decisiones ask o block.
+
+    La traza diaria pesa decenas de MB (51 a 83 MB en WSL, 2026-12-02 a 2026-12-05): leer solo la cola perdía casi
+    todos los bloqueos del día. Se recorre entera, pero solo se decodifican las líneas que importan.
+    """
+    rows: list[dict[str, Any]] = []
+    try:
+        with log.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if '"step": "input"' not in line and not (
+                    '"step": "decision"' in line and ('"decision": "ask"' in line or '"decision": "block"' in line)
+                ):
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+    except OSError:
+        return []
+    return rows
+
+
 def synapse_summary(since: datetime) -> dict[str, Any]:
     decisions: list[dict[str, Any]] = []
     for log_dir in synapse_log_dirs():
         files = sorted(log_dir.glob("*.jsonl"))[-3:]
         for log in files:
-            rows = parse_json_lines(log)
+            rows = synapse_rows(log)
             inputs = {r.get("run"): r for r in rows if r.get("step") == "input"}
             for row in rows:
                 if row.get("step") != "decision" or row.get("decision") not in ("ask", "block"):
