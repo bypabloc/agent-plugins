@@ -97,6 +97,22 @@ test('a quick stop after a block counts toward the cap even if PROGRESS.md was t
   expect('block' in first && first.block).toContain('external-wait')
 })
 
+test('an external-wait that waits on the user or names a block asks once to find a way around it', () => {
+  // Seen 2026-12-05: `Phase: external-wait (verificación en dev bloqueada por DOMAIN de test …)` sat 2.5 h; a new
+  // session solved it alone in minutes with a separate worktree.
+  for (const note of ['verificación en dev bloqueada por DOMAIN de test', 'el usuario revisa el artifact', 'espera decisión']) {
+    const text = `Status: in-progress\nPhase: external-wait (${note})\nNext step: verificar en dev\n`
+    const first = stopDecision(text, null, 'w', defaults)
+    expect('block' in first && first.block).toContain('otra vía')
+    expect(first).toHaveProperty('waits', 1)
+    expect(stopDecision(text, { text, blocks: 0, waits: 1 }, 'w', defaults)).toEqual({ release: 'external-wait', waits: 2 })
+  }
+  for (const note of ['próximo ciclo ~15:42 UTC', 'siguiente ciclo de revisión', 'commit en segundo plano']) {
+    const text = `Status: in-progress\nPhase: external-wait (${note})\nNext step: x\n`
+    expect(stopDecision(text, null, 'w', defaults)).toEqual({ release: 'external-wait', waits: 1 })
+  }
+})
+
 test('external-wait with PROGRESS.md unchanged asks once to recheck the wait, then lets it wait again', () => {
   const WAIT = 'Status: in-progress\nPhase: external-wait\nNext step: api-record\n'
   let previous: { text: string; blocks: number; waits?: number } | null = null

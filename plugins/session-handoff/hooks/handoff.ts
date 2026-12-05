@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.4'
+export const VERSION = '0.6.5'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -332,6 +332,21 @@ export function recheckText(work: string, step: string): string {
   )
 }
 
+/**
+ * A wait note that waits on the user or on a block is no external wait: nothing arrives on its own (seen 2026-12-05,
+ * `external-wait (verificación … bloqueada por DOMAIN …)` stood 2.5 h; another session found a way around it alone).
+ */
+export const USER_WAIT = /usuari|\buser\b|decisi|decid|aprob|aprueb|confirm|bloquead|\bblocked\b|permiso/i
+
+export function aroundText(work: string, note: string): string {
+  return (
+    `[session-handoff] ${work} quedó en external-wait por «${note.slice(0, 120)}». external-wait es para algo que ` +
+    'llega solo (un check, un merge, una tarea en segundo plano), no para una decisión del usuario ni un bloqueo. ' +
+    'Antes de parar, busca otra vía que no lo necesite (un worktree o un entorno aparte, otra spec del lote) y sigue. ' +
+    'Si no hay ninguna, pon `Status: blocked — <categoría>: <motivo>`. Si la espera es real, para de nuevo.'
+  )
+}
+
 /** What the Stop hook decides, given PROGRESS.md and how many times it already blocked on that same text. */
 export function stopDecision(
   progress: string,
@@ -348,6 +363,8 @@ export function stopDecision(
     if (fields.phase === 'external-wait') {
       // A wait that outlives what it waited for (a run that died, a notice already sent) never ends on its own.
       const waits = previous && previous.text === progress ? (previous.waits ?? 0) + 1 : 1
+      const note = fields.phase_note ?? ''
+      if (waits === 1 && USER_WAIT.test(note)) return { block: aroundText(work, note), blocks: 0, waits }
       if (waits < MAX_WAITS) return { release: 'external-wait', waits }
       return { block: recheckText(work, (fields.next_step ?? '').slice(0, 160)), blocks: 0, waits: 0 }
     }
