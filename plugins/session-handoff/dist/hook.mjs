@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.6.5";
+var VERSION = "0.6.6";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -331,7 +331,7 @@ function stopDecision(progress, previous, work, c, now = Date.now()) {
 }
 var withoutHeredocs = (command) => command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (_m, _q, _tag, rest) => `<<H${rest}`);
 var maskQuotes = (code) => code.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (m) => m[0] + " ".repeat(m.length - 2) + m[m.length - 1]);
-var COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+\S+\s+)*commit\b([^&;\n]*)/g;
+var COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g;
 function unwrapShells(command) {
   return command.replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+'([^']*)'/g, (_, lead, inner) => lead + inner).replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+"((?:[^"\\]|\\.)*)"/g, (_, lead, inner) => lead + inner.replace(/\\(["\\$`])/g, "$1"));
 }
