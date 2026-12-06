@@ -155,8 +155,11 @@ def codex_steps(ours: set[str]) -> tuple[list[Step], list[str]]:
     mine = [(p, m) for p, m in plugins if p in ours and m in (OLD, NEW)]
     if not mine:
         return [], []
+    # Codex clona el marketplace con un límite de 30 s; con Git LFS bajaba el modelo de Laya (~100 MB) y en Windows
+    # el clon pasaba del límite (visto 2026-12-06, seis fallos seguidos). La caché de Codex no usa ese modelo.
+    no_lfs = {"GIT_LFS_SKIP_SMUDGE": "1"}
     steps = [Step(where, [exe, "plugin", "marketplace", "upgrade", NEW] if NEW in markets
-                  else [exe, "plugin", "marketplace", "add", SOURCE])]
+                  else [exe, "plugin", "marketplace", "add", SOURCE], env=no_lfs)]
     removed: list[int] = []
     for plugin in sorted(ours):  # todos los del marketplace, como en Claude Code
         steps.append(Step(where, [exe, "plugin", "add", f"{plugin}@{NEW}"], needs=(0,)))
