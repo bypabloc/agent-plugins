@@ -161,3 +161,16 @@ def test_retained_cache_is_pruned_after_a_week(tmp_path, monkeypatch) -> None:
 
     ai.codex_prune(now=ai.datetime(2026, 11, 21, tzinfo=ai.timezone.utc))
     assert not old.exists() and recent.is_dir() and current.is_dir()
+
+
+def test_codex_marketplace_clones_without_lfs(tmp_path, monkeypatch) -> None:
+    # Visto el 2026-12-06: `codex plugin marketplace upgrade` clona con un límite de 30 s y Git LFS bajaba el modelo
+    # de Laya (~100 MB); en Windows falló seis veces seguidas. La caché de Codex no usa ese modelo.
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('[marketplaces.bypabloc-agents]\n[plugins."synapse@bypabloc-agents"]\n', encoding="utf-8")
+    monkeypatch.setattr(ai.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(ai.shutil, "which", lambda name: name if name == "codex" else None)
+    steps, _ = ai.codex_steps({"synapse"})
+    assert steps[0].cmd[1:4] == ["plugin", "marketplace", "upgrade"]
+    assert steps[0].env.get("GIT_LFS_SKIP_SMUDGE") == "1"
