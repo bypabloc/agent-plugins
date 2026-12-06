@@ -90,8 +90,24 @@ async function saveMeter($: EngineInterface): Promise<void> {
 }
 
 /** The engine's disk and git as the store's Io. */
+/**
+ * The user's config path, resolved once through the shell (the mod has no environment of its own): the same rule as
+ * Synapse and the CLI. Git Bash on Windows answers /c/Users/...: the engine reads C:/Users/...
+ */
+let userConfigPath: Promise<string | null> | null = null
+const USER_CONFIG_SH = 'printf %s "${AGENT_PLUGINS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-plugins/config.json}"'
+
+function userConfigOf($: EngineInterface): Promise<string | null> {
+  userConfigPath ??= $.process
+    .run(['sh', '-c', USER_CONFIG_SH])
+    .then(r => (r.exitCode === 0 && r.stdout.trim() ? r.stdout.trim().replace(/^\/([a-zA-Z])\//, '$1:/') : null))
+    .catch(() => null)
+  return userConfigPath
+}
+
 function ioOf($: EngineInterface): Io {
   return {
+    userConfig: () => userConfigOf($),
     read: path => $.fs.read(path).then(t => t as string, () => null),
     write: (path, text) => $.fs.write(path, text),
     list: path => $.fs.list(path),

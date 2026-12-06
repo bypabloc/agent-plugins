@@ -17,6 +17,10 @@ consumidor. `scripts/actualizar_instalaciones.py --apply` deja ese estado y quit
 
 ## Reglas al cambiar un plugin
 
+- **Ningún código específico de un proyecto** (decisión del usuario, 2026-12-06). Lo propio de un proyecto o de un
+  usuario va en la configuración por capas (`~/.config/agent-plugins/config.json`, `.agent-plugins.json`,
+  `.agent-plugins.local.json`), con una sección por plugin. Ver [`docs/research/configuracion/`](../../docs/research/configuracion/README.md).
+
 - **Nunca edites los espejos** (`agent-plugin-synapse`, `agent-plugin-session-handoff`, `claude-plugin-spanish-latam`):
   reciben `git subtree split` en cada release.
 - **Claude Code sin regresiones**: el golden de Synapse (`tests/golden/claude-1.6.1.json`) y `register.test.ts` de

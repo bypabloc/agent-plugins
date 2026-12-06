@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.7'
+export const VERSION = '0.7.0'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -33,7 +33,37 @@ export const DEFAULT_BLOCK_REASONS: Record<string, string> = {
   'user-stop': 'el usuario pidió parar',
 }
 
-/** The resolved config: the project's `.claude/session-handoff.json` over the defaults. */
+/**
+ * Two config layers combined as every plugin of the monorepo does (Synapse's common.merge_config): objects key by key,
+ * lists summed without duplicates, any other value from the higher layer.
+ */
+export function mergeConfig(low: unknown, high: unknown): unknown {
+  const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+  if (isObject(low) && isObject(high)) {
+    const merged: Record<string, unknown> = { ...low }
+    for (const [key, value] of Object.entries(high)) merged[key] = key in low ? mergeConfig(low[key], value) : value
+    return merged
+  }
+  if (Array.isArray(low) && Array.isArray(high)) {
+    const out = [...low]
+    for (const item of high) if (!out.some(o => JSON.stringify(o) === JSON.stringify(item))) out.push(item)
+    return out
+  }
+  return high
+}
+
+/** The object in a config file's text, or its `section` when given; null when missing, invalid or not an object. */
+export function configLayer(text: string | null, section?: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = text ? JSON.parse(text) : null
+    const value = section && parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>)[section] : parsed
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/** The resolved config: the layers of `configOf` (store.ts) over the defaults. */
 export type Config = Required<Pick<HandoffConfig, 'blockReasons' | 'context' | 'specsDir' | 'phases'>> &
   Pick<HandoffConfig, 'decisionsDir' | 'pendingDir' | 'closing'> & { usageLimit: LimitConfig }
 

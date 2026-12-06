@@ -4,7 +4,7 @@
  */
 
 import type { WorkStatus } from '../types'
-import { type Bound, type Config, FILES, parseConfig, progressFields, VERSION } from './handoff'
+import { type Bound, type Config, configLayer, FILES, mergeConfig, parseConfig, progressFields, VERSION } from './handoff'
 
 /** What the store needs from the engine: `$.fs` and `$.process` in a session, a map in a test. */
 export type Io = {
@@ -12,6 +12,8 @@ export type Io = {
   write: (path: string, text: string) => Promise<void>
   list: (path: string) => Promise<Array<{ name: string; kind: string; mtimeMs?: number }>>
   git: (cwd: string, args: string[]) => Promise<string>
+  /** The user's config file of the monorepo plugins (~/.config/agent-plugins/config.json); absent where unknown. */
+  userConfig?: () => Promise<string | null>
   /** The last `bytes` of a file (Codex's rollout grows to hundreds of MB); absent where the host has no such read. */
   tail?: (path: string, bytes: number) => Promise<string | null>
 }
@@ -34,9 +36,33 @@ export async function placeOf(io: Io, cwd: string): Promise<Place> {
 
 export const handoffDir = (store: string): string => `${store}/tmp/handoff`
 
-/** The project config, `.claude/session-handoff.json` of the session's checkout. */
+/** The config files of the monorepo plugins in the project: the versioned one and the local, unversioned one. */
+export const PROJECT_CONFIG_FILE = '.agent-plugins.json'
+export const LOCAL_CONFIG_FILE = '.agent-plugins.local.json'
+const SECTION = 'session-handoff'
+
+/** The user's config file, as Synapse finds it (common.user_config_path); hosts pass their environment and home. */
+export function userConfigFrom(env: Record<string, string | undefined>, home: string): string {
+  if (env.AGENT_PLUGINS_CONFIG) return env.AGENT_PLUGINS_CONFIG
+  const base = (env.XDG_CONFIG_HOME || `${home.replace(/[\\/]+$/, '')}/.config`).replace(/[\\/]+$/, '')
+  return `${base}/agent-plugins/config.json`
+}
+
+/**
+ * The config, in layers from low to high: the user's file, the project's legacy `.claude/session-handoff.json`, the
+ * project's `.agent-plugins.json` and its `.agent-plugins.local.json` (each one's "session-handoff" section). The
+ * plugin's code knows no project: what is proper to each one lives in these files (decision of 2026-12-06).
+ */
 export async function configOf(io: Io, root: string): Promise<Config> {
-  return parseConfig(await io.read(`${root}/.claude/session-handoff.json`))
+  const user = io.userConfig ? await io.userConfig().catch(() => null) : null
+  const layers = [
+    user ? configLayer(await io.read(user), SECTION) : null,
+    configLayer(await io.read(`${root}/.claude/session-handoff.json`)),
+    configLayer(await io.read(`${root}/${PROJECT_CONFIG_FILE}`), SECTION),
+    configLayer(await io.read(`${root}/${LOCAL_CONFIG_FILE}`), SECTION),
+  ]
+  const merged = layers.reduce<unknown>((low, layer) => (layer ? mergeConfig(low, layer) : low), {})
+  return parseConfig(JSON.stringify(merged))
 }
 
 const dirs = async (io: Io, path: string): Promise<string[]> =>

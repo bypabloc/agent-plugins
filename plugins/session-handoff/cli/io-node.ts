@@ -1,13 +1,15 @@
 /** `Io` over Node's disk and git, for the hosts that run the plugin as a process or in Bun (spec 001 · 03 §2). */
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
-import type { Io } from '../hooks/store'
+import { type Io, userConfigFrom } from '../hooks/store'
 
 const GIT_TIMEOUT_MS = 10_000
 
 export const nodeIo: Io = {
+  userConfig: async () => userConfigFrom(process.env, os.homedir()),
   read: file => fs.readFile(file, 'utf8').catch(() => null),
   // Temp file and rename: a hook killed mid-write never leaves half a PROGRESS.md or state file.
   write: async (file, text) => {

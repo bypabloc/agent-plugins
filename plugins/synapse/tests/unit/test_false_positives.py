@@ -73,7 +73,9 @@ DANGEROUS = [
     pytest.param("codex exec --sandbox=read-only 'Lista las herramientas'", "pass", id="codex_sandbox_igual"),
     pytest.param("agy -p 'pregunta' --mode plan --print-timeout 300s", "pass", id="agy_modo_plan"),
     pytest.param("claude -p 'pregunta' --permission-mode plan --model haiku", "pass", id="claude_modo_plan"),
-    pytest.param("claude -p 'haz cambios' --model haiku", "ask", id="claude_p_real"),
+    # claude -p carga los mismos plugins de scope user (Synapse incluido) y se usa para pruebas: ya no pregunta (1.11.0)
+    pytest.param("claude -p 'haz cambios' --model haiku", "pass", id="claude_p_real"),
+    pytest.param("codex exec 'haz cambios'", "ask", id="codex_exec_sigue_preguntando"),
     pytest.param("codex exec -s read-only --dangerously-bypass-approvals-and-sandbox 'x'", "block", id="codex_inseguro_real"),
     # Borrar dentro de tmp/ con la ruta absoluta entre comillas (Windows: la ruta resuelta trae \\)
     pytest.param("rm -rf '{P}/tmp/media'/clips && mkdir -p '{P}/tmp/media'/clips", "allow", id="rm_tmp_ruta_absoluta"),
