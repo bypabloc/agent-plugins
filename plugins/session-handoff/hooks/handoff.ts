@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.6.6'
+export const VERSION = '0.6.7'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -498,5 +498,40 @@ export function pendingText(work: string, hashes: string[]): string | null {
     `${hashes.join(', ')}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` +
     'step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, ' +
     'tras compactar se repite trabajo.'
+  )
+}
+
+/**
+ * PROGRESS.md as the session last saw it while working: a hash of its text, since when it stands still and when the
+ * plugin last nudged. A session that works on for long without a commit never hears the commit reminder, and a
+ * compaction then reinjects a stale state (seen 2026-12-06: 2 h 37 min, 50 files changed, PROGRESS.md untouched).
+ */
+export type StaleState = { hash: string; since: number; nudgedAt?: number }
+
+/** Working this long with PROGRESS.md unchanged asks once to bring it up to date (and again after as long). */
+export const STALE_MS = 45 * 60_000
+
+const textHash = (text: string): string => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(16)
+}
+
+/** Whether to nudge now, and the state to keep. A wait, a block or a finished work never asks. */
+export function staleCheck(prev: StaleState | null, progress: string, now: number): { state: StaleState; nudge: boolean } {
+  const hash = textHash(progress)
+  if (!prev || prev.hash !== hash) return { state: { hash, since: now }, nudge: false }
+  const fields = progressFields(progress)
+  const resting = fields.status === 'done' || fields.status === 'blocked' || fields.phase === 'external-wait'
+  if (resting || now - prev.since < STALE_MS) return { state: prev, nudge: false }
+  if (prev.nudgedAt !== undefined && now - prev.nudgedAt < STALE_MS) return { state: prev, nudge: false }
+  return { state: { ...prev, nudgedAt: now }, nudge: true }
+}
+
+export function staleText(work: string, minutes: number): string {
+  return (
+    `[session-handoff] PROGRESS.md de ${work} no cambia desde hace ${minutes} min mientras sigues trabajando. ` +
+    'Ponlo al día ahora (Current, Remaining y Next step) y, si hay un grupo listo, haz commit y anota su hash: una ' +
+    'compactación reinyecta lo que dice el disco, no lo que hiciste desde entonces.'
   )
 }

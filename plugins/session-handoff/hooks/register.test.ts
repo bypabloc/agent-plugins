@@ -407,3 +407,18 @@ test('a turn the user starts before the reset cancels the plugin resume', async 
   expect(seen.submitted).toEqual([])
   expect(seen.compactions).toBe(1)
 })
+
+test('trabajar 45 min con PROGRESS.md quieto trae un aviso para ponerlo al día, una sola vez por tramo', async ($, on) => {
+  // Seen 2026-12-06: a session worked 2 h 37 min with 50 files changed and no commit; PROGRESS.md never changed.
+  const files = bound()
+  const { clock } = limitWorld(on, files)
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+  await clock.advance(46 * 60_000)
+  const told = await $.classic.PostToolUse(read())
+  expect(told.block).toContain('PROGRESS.md de 012-x no cambia desde hace 46 min')
+  await clock.advance(2 * 60_000)
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+  files[`${ROOT}/tmp/handoff/012-x/PROGRESS.md`] = `${PENDING}Done: x\n`
+  await clock.advance(2 * 60_000)
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+})

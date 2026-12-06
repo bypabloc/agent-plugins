@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
 import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText, missingHashes,
-  pendingText, progressFields, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
+  pendingText, progressFields, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
@@ -30,6 +30,11 @@ const isHidden = atom({ plugin: 'session-handoff', key: 'isHidden' } as const, f
 const contextPercent = atom({ plugin: 'session-handoff', key: 'contextPercent' } as const, null)
 const lastStop = atom({ plugin: 'session-handoff', key: 'lastStop' } as const, null)
 const pendingCommits = atom({ plugin: 'session-handoff', key: 'pendingCommits' } as const, [] as string[])
+// PROGRESS.md standing still while the session works (hooks/handoff.ts staleCheck), and when it was last looked at.
+const staleProgress = atom({ plugin: 'session-handoff', key: 'staleProgress' } as const, null as StaleState | null)
+const staleLookedAt = atom({ plugin: 'session-handoff', key: 'staleLookedAt' } as const, 0)
+// Looking costs a few git calls: once a minute at most.
+const STALE_LOOK_MS = 60_000
 // A commit launched in a background Bash has not run when PostToolUse fires: where and at which HEAD it started.
 const backgroundCommits = atom({ plugin: 'session-handoff', key: 'backgroundCommits' } as const,
   [] as { dir: string; base: string }[]) // fmt: skip
@@ -168,6 +173,24 @@ async function landedCommits($: EngineInterface, io: Io): Promise<string[]> {
   }
   await update($, backgroundCommits, () => waiting)
   return landed
+}
+
+/** The bound work's PROGRESS.md unchanged for STALE_MS while the session works: the nudge to bring it up to date. */
+async function staleNote($: EngineInterface, session: string): Promise<string | null> {
+  const now = await $.clock.now()
+  if (now - (await read($, staleLookedAt)) < STALE_LOOK_MS) return null
+  await update($, staleLookedAt, () => now)
+  const { io, place } = await here($)
+  const work = await currentWork(io, place, session)
+  if (!work) return null
+  const progress = await progressOf(io, place, work)
+  if (!progress) return null
+  const prev = await read($, staleProgress)
+  const { state, nudge } = staleCheck(prev, progress, now)
+  await update($, staleProgress, () => state)
+  if (!nudge) return null
+  await logEvent(io, place.store, { event: 'progress.stale', session, work })
+  return staleText(work, Math.round((now - state.since) / 60_000))
 }
 
 /** After a `git commit` in Bash, asks for every hash PROGRESS.md of the bound work still lacks, this one included. */
@@ -461,7 +484,9 @@ export const register: Register = on => {
     const out = await afterTool($, e, await next(e))
     // The wrap-up reaches the model at its next tool, not only at the end of a long turn.
     const note = e.agent_id === undefined ? await wrapNote($).catch(() => null) : null
-    return note ? { ...out, block: [out.block, note].filter(Boolean).join('\n') } : out
+    const stale = e.agent_id === undefined && !out.block && !note ? await staleNote($, e.session_id).catch(() => null) : null
+    const notes = [out.block, note, stale].filter(Boolean).join('\n')
+    return notes ? { ...out, block: notes } : out
   })
 
   on('session.compact', async ($, e, next) => {
