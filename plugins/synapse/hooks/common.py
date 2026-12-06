@@ -55,6 +55,8 @@ BUILD_ARTIFACT_DIRS = {
     ".coverage", ".nyc_output", ".turbo", "dist", "build", ".next",
     ".nuxt", ".angular", "target", "coverage", ".parcel-cache",
 }
+# Dependencias instaladas: se regeneran con el gestor de paquetes, no son trabajo del usuario
+DEPENDENCY_DIRS = {"node_modules", ".venv"}
 REGENERABLE_CACHE_DIRS = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 
 # Patrones para archivos .env y sufijos de plantillas
@@ -676,8 +678,9 @@ def is_disposable_target(path: str, cwd: str) -> bool:
     if SCRATCHPAD_RE.match(resolved):
         return True
 
-    # 3. Artefactos de build / caches
-    if any(part in BUILD_ARTIFACT_DIRS for part in p.parts):
+    # 3. Artefactos de build / caches, y dependencias que se reinstalan (node_modules, .venv). Un node_modules que es
+    #    symlink a un directorio no entra en la regla 6 ni en el patrón `node_modules/` (2026-12-06).
+    if any(part in BUILD_ARTIFACT_DIRS or part in DEPENDENCY_DIRS for part in p.parts):
         return True
 
     # 4. Extensiones de archivos temporales
