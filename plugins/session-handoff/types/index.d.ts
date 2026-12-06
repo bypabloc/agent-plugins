@@ -120,6 +120,10 @@ declare module 'claude-code' {
       /** Windows already warned at warnPercent (`<kind>@<resetsAt>`). */
       limitWarned: string[]
       limitWrap: LimitWrap | null
+      /** PROGRESS.md standing still while the session works: a hash of its text, since when, last nudge. */
+      staleProgress: { hash: string; since: number; nudgedAt?: number } | null
+      /** When the plugin last looked at PROGRESS.md for staleness (once a minute at most). */
+      staleLookedAt: number
     }
   }
 }

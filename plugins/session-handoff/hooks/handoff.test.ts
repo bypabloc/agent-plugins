@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { BATCH_TEXT, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
-  progressFields, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
+  progressFields, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
 const PENDING = 'Status: in-progress\nPhase: implementation\nNext step: commit group 2\n'
 const defaults = parseConfig(null)
@@ -266,4 +266,29 @@ test('un merge o un commit de GitHub no cuentan como el commit que acaba de corr
   expect(freshCommit('8284ad6 1699999800 dev@example.com 87a5694 c95c85c', now)).toBeNull()
   expect(freshCommit('5e56964 1699999800 noreply@github.com 87a5694', now)).toBeNull() // squash de GitHub
   expect(freshCommit('28e032b 1699999800 dev@example.com 2e7bef0', now)).toBe('28e032b')
+})
+
+test('un PROGRESS.md que no cambia en 45 min de trabajo pide ponerse al día una vez por tramo', () => {
+  // Seen 2026-12-06: 2 h 37 min of work, 50 files changed, no commit and PROGRESS.md untouched; a compaction
+  // reinjected the stale state.
+  const t0 = 1_000_000
+  const first = staleCheck(null, PENDING, t0)
+  expect(first.nudge).toBe(false)
+  expect(staleCheck(first.state, PENDING, t0 + STALE_MS - 1).nudge).toBe(false)
+  const due = staleCheck(first.state, PENDING, t0 + STALE_MS)
+  expect(due.nudge).toBe(true)
+  expect(staleCheck(due.state, PENDING, t0 + STALE_MS + 60_000).nudge).toBe(false)
+  expect(staleCheck(due.state, PENDING, t0 + 2 * STALE_MS).nudge).toBe(true)
+  // Any change to PROGRESS.md starts the clock over.
+  const touched = staleCheck(due.state, `${PENDING}Done: x\n`, t0 + 2 * STALE_MS)
+  expect(touched.nudge).toBe(false)
+  expect(staleCheck(touched.state, `${PENDING}Done: x\n`, t0 + 2 * STALE_MS + 60_000).nudge).toBe(false)
+})
+
+test('una espera, un bloqueo o un trabajo terminado no piden ponerse al día', () => {
+  for (const text of ['Status: in-progress\nPhase: external-wait (CI)\nNext step: x\n', 'Status: done\n',
+    'Status: blocked — cost: x\nNext step: x\n']) {
+    const first = staleCheck(null, text, 0)
+    expect(staleCheck(first.state, text, STALE_MS * 3).nudge).toBe(false)
+  }
 })
