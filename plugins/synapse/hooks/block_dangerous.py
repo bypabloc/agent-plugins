@@ -90,6 +90,7 @@ from common import (
     laya_skip_reason,
     log_step,
     parse_command_targets,
+    plugin_config,
     project_config_path,
     read_hook_input,
     record_audit_log,
@@ -354,6 +355,8 @@ AGENT_WRAPPERS = {
     "agy": {"-p", "--print", "--prompt"},
     "gemini": {"-p", "--prompt"},
 }
+# Agentes que, lanzados sin banderas inseguras, corren con los mismos guardrails: Claude Code carga los plugins de scope user
+GUARDED_AGENTS = {"claude"}
 UNSAFE_AGENT_FLAGS_RE = re.compile(r"--dangerously-[\w-]+|--yolo\b|--full-auto\b")
 # Con estos flags el CLI imprime su ayuda o versión y sale: no corre ningún agente (visto en Codex: `codex exec --help`)
 AGENT_INFO_FLAGS = {"--help", "-h", "--version", "-V"}
@@ -389,6 +392,10 @@ def agent_wrapper(command: str) -> tuple[str, str] | None:
             if UNSAFE_AGENT_FLAGS_RE.search(sc):
                 return "block", f"'{name}' sin sus protecciones ({UNSAFE_AGENT_FLAGS_RE.search(sc).group(0)})"
             if name in AGENT_READ_ONLY_RE and AGENT_READ_ONLY_RE[name].search(sc):
+                continue
+            # `claude -p` sin banderas inseguras carga los mismos plugins de scope user (Synapse incluido) y se usa
+            # para pruebas: no pide confirmación (decisión del usuario, 2026-12-06)
+            if name in GUARDED_AGENTS:
                 continue
             return "ask", f"'{name}' en modo no interactivo: ese agente corre sin los guardrails de esta sesión"
     return None
@@ -746,18 +753,11 @@ def _is_tracked_script(path: str, cwd: str | None, roots: tuple[str, ...]) -> bo
 
 
 def project_routine_prefixes(cwd: str | None) -> list[list[str]]:
-    """`routine_commands` de $CLAUDE_PROJECT_DIR (o cwd)/.claude/synapse-commands.json, como listas de tokens.
+    """`synapse.routine_commands` de la configuración (common.plugin_config), como listas de tokens.
 
-    Ejemplo: {"routine_commands": ["bun devtools/run.ts", "graphify"]}. Archivo ausente o inválido -> [].
+    Ejemplo: {"synapse": {"routine_commands": ["bun devtools/run.ts", "graphify"]}}. Sin configuración -> [].
     """
-    path = project_config_path("commands", cwd or "")
-    if not path:
-        return []
-    try:
-        with open(path, encoding="utf-8") as fh:
-            values = json.load(fh).get("routine_commands")
-    except (OSError, ValueError, AttributeError):
-        return []
+    values = plugin_config("synapse", cwd or "").get("routine_commands")
     prefixes: list[list[str]] = []
     for value in values if isinstance(values, list) else []:
         try:

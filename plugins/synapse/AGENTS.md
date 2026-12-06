@@ -177,7 +177,7 @@ Claude Code invoca los scripts en `hooks/` pasando una carga útil JSON vía `st
 ### D. `protect_files.py` (Herramientas: `Edit`, `Write`)
 - **Permitido:** Archivos de código fuente estándar y plantillas `.env.example`.
 - **Bloqueo Duro (Exit 2):** Modificación o creación dentro de `.git/`, `.venv/` o lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, `uv.lock`, `Cargo.lock`).
-- **Confirmación (`ask`):** Archivos de configuración de Claude (`.claude/settings.json`, `.claude/hooks/**`) y de Synapse por proyecto (`.claude/synapse-commands.json`, `.claude/synapse-secrets.json`).
+- **Confirmación (`ask`):** Archivos de configuración de Claude (`.claude/settings.json`, `.claude/hooks/**`) y de los plugins (`.agent-plugins.json`, `.agent-plugins.local.json`, `~/.config/agent-plugins/config.json` y los heredados `.claude/synapse-commands.json`, `.claude/synapse-secrets.json`, `.synapse/`).
 
 ---
 

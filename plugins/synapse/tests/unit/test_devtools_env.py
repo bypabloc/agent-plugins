@@ -3,25 +3,39 @@
 Traza real (WSL, 2026-12-01): un agente en un worktree ejecutó `cd <worktree> && bun devtools/run.ts env set --env=test ...`
 y Claude Code pidió permiso. Synapse no objetó (pass): ningún patrón del comando es peligroso. El `cd` previo impide
 que la regla de allow de Claude Code (`Bash(bun devtools/run.ts env set:*)`) encaje. Synapse aprueba aquí solo las
-formas exactas de la tabla de hooks/trusted_commands.py. Ver docs/bitacora/versiones/1.10.0.md.
+formas exactas que el proyecto declara en `.agent-plugins.json` (synapse.trusted_commands): el código no conoce
+ningún proyecto. Ver docs/bitacora/versiones/1.10.0.md y 1.11.0.md.
 """
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
 
-from support import make_git_repo, remove_tree, run_in_process
+from support import GIT_REPOS_DIR, make_git_repo, remove_tree, run_in_process
 
 GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+
+# Lo que declararía el proyecto en .agent-plugins.json (la regla que antes vivía en el código de Synapse).
+DEVTOOLS_ENV = {
+    "id": "devtools.env_non_prod",
+    "command": r"bun devtools/run\.ts env (?:set|unset)",
+    "flags": ["group", "key", "value"],
+    "switches": ["yes"],
+    "require": {"env": ["test", "local"]},
+    "reason": "CLI de devtools sobre un entorno de prueba (test o local)",
+}
+CONFIG = json.dumps({"synapse": {"trusted_commands": [DEVTOOLS_ENV]}})
 
 
 @pytest.fixture
 def repos(monkeypatch):
     """Repo principal con un worktree enlazado en `<repo>-worktrees/`, como lo crea el flujo del monorepo."""
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
-    main = make_git_repo("devtools_env", tracked={"README.md": "x\n", ".gitignore": "tmp/\n"}, untracked={})
+    monkeypatch.setenv("AGENT_PLUGINS_CONFIG", str(GIT_REPOS_DIR / "sin-config-de-usuario.json"))
+    main = make_git_repo("devtools_env", tracked={"README.md": "x\n", ".gitignore": "tmp/\n", ".agent-plugins.json": CONFIG}, untracked={})
     subprocess.run([*GIT, "-C", str(main), "commit", "-qm", "init"], check=True)
     sibling = main.parent / (main.name + "-worktrees")
     remove_tree(sibling)
@@ -89,3 +103,10 @@ def test_env_test_o_local_se_aprueba(repos, command: str) -> None:
 @pytest.mark.parametrize("command", NO_ALLOW)
 def test_lo_que_no_encaja_no_se_aprueba(repos, command: str) -> None:
     assert decide(command.format(**repos), repos["wt"]) != "allow"
+
+
+def test_sin_configuracion_del_proyecto_nada_se_aprueba(repos, monkeypatch) -> None:
+    # El mismo comando, en un proyecto que no lo declara: Synapse ya no lo conoce por código.
+    other = make_git_repo("sin_config", tracked={"README.md": "x\n"}, untracked={})
+    command = "bun devtools/run.ts env set --env=test --group=server --key=DOMAIN --value=v"
+    assert decide(command, other.as_posix()) != "allow"

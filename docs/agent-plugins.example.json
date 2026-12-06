@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bypabloc/agent-plugins/main/docs/agent-plugins.schema.json",
+  "synapse": {
+    "trusted_commands": [
+      {
+        "id": "devtools.env_non_prod",
+        "command": "bun devtools/run\\.ts env (?:set|unset)",
+        "flags": [
+          "group",
+          "key",
+          "value"
+        ],
+        "switches": [
+          "yes"
+        ],
+        "require": {
+          "env": [
+            "test",
+            "local"
+          ]
+        },
+        "reason": "CLI de devtools sobre un entorno de prueba (test o local)"
+      }
+    ],
+    "routine_commands": [
+      "bun devtools/run.ts",
+      "graphify"
+    ],
+    "password_rule_values": [
+      "required"
+    ]
+  },
+  "session-handoff": {
+    "decisionsDir": "docs/process/WARNING",
+    "pendingDir": "docs/process/PENDING",
+    "context": [
+      "Un recordatorio corto que se inyecta en cada arranque."
+    ]
+  }
+}
