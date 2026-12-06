@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.6.7";
+var VERSION = "0.7.0";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -125,6 +125,32 @@ var DEFAULT_BLOCK_REASONS = {
   credentials: "falta un acceso que solo tiene el usuario",
   "user-stop": "el usuario pidió parar"
 };
+function mergeConfig(low, high) {
+  const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (isObject(low) && isObject(high)) {
+    const merged = { ...low };
+    for (const [key, value] of Object.entries(high))
+      merged[key] = key in low ? mergeConfig(low[key], value) : value;
+    return merged;
+  }
+  if (Array.isArray(low) && Array.isArray(high)) {
+    const out = [...low];
+    for (const item of high)
+      if (!out.some((o) => JSON.stringify(o) === JSON.stringify(item)))
+        out.push(item);
+    return out;
+  }
+  return high;
+}
+function configLayer(text, section) {
+  try {
+    const parsed = text ? JSON.parse(text) : null;
+    const value = section && parsed && typeof parsed === "object" ? parsed[section] : parsed;
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 function parseConfig(text) {
   let raw = {};
   try {
@@ -406,8 +432,25 @@ async function placeOf(io, cwd) {
   return { root, store, branch: await io.git(root, ["branch", "--show-current"]) };
 }
 var handoffDir = (store) => `${store}/tmp/handoff`;
+var PROJECT_CONFIG_FILE = ".agent-plugins.json";
+var LOCAL_CONFIG_FILE = ".agent-plugins.local.json";
+var SECTION = "session-handoff";
+function userConfigFrom(env, home) {
+  if (env.AGENT_PLUGINS_CONFIG)
+    return env.AGENT_PLUGINS_CONFIG;
+  const base = (env.XDG_CONFIG_HOME || `${home.replace(/[\\/]+$/, "")}/.config`).replace(/[\\/]+$/, "");
+  return `${base}/agent-plugins/config.json`;
+}
 async function configOf(io, root) {
-  return parseConfig(await io.read(`${root}/.claude/session-handoff.json`));
+  const user = io.userConfig ? await io.userConfig().catch(() => null) : null;
+  const layers = [
+    user ? configLayer(await io.read(user), SECTION) : null,
+    configLayer(await io.read(`${root}/.claude/session-handoff.json`)),
+    configLayer(await io.read(`${root}/${PROJECT_CONFIG_FILE}`), SECTION),
+    configLayer(await io.read(`${root}/${LOCAL_CONFIG_FILE}`), SECTION)
+  ];
+  const merged = layers.reduce((low, layer) => layer ? mergeConfig(low, layer) : low, {});
+  return parseConfig(JSON.stringify(merged));
 }
 var dirs = async (io, path) => (await io.list(path).catch(() => [])).filter((e) => e.kind === "dir").map((e) => e.name).sort();
 async function currentWork(io, place, session) {
@@ -838,9 +881,11 @@ function neutral(host, event) {
 // cli/io-node.ts
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 var GIT_TIMEOUT_MS = 1e4;
 var nodeIo = {
+  userConfig: async () => userConfigFrom(process.env, os.homedir()),
   read: (file) => fs.readFile(file, "utf8").catch(() => null),
   write: async (file, text) => {
     await fs.mkdir(path.dirname(file), { recursive: true });

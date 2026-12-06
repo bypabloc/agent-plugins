@@ -106,9 +106,9 @@ Cuando una sesión choca con el límite de 5 horas o el semanal, retomarla despu
 
 La reanudación vive en el proceso de Claude Code: si cierras la terminal, no hay reanudación y continúas tú (el handoff y la sesión compactada siguen ahí). Cada paso queda en `events.jsonl` (`limit.warn`, `limit.wrap`, `limit.told`, `limit.hold`, `limit.compact`, `limit.resume.armed`, `limit.prompt`, `limit.resume`, `limit.clear`).
 
-## Configuración por proyecto (opcional)
+## Configuración (opcional)
 
-`.claude/session-handoff.json` en la raíz del proyecto. Todo es opcional; sin el archivo, el plugin usa los valores por defecto.
+Sección `"session-handoff"` de la configuración por capas de los plugins: usuario (`~/.config/agent-plugins/config.json`), proyecto (`.agent-plugins.json`) y local (`.agent-plugins.local.json`). El archivo heredado `.claude/session-handoff.json` se sigue leyendo, con el objeto suelto. Todo es opcional; sin archivos, el plugin usa los valores por defecto. Ver [docs/research/configuracion](../../docs/research/configuracion/README.md). El ejemplo muestra las claves de la sección:
 
 ```json
 {

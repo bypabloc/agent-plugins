@@ -117,7 +117,7 @@ Synapse es multi-agente desde 1.7.0 ([spec 001](https://github.com/bypabloc/agen
 
 - **Diagnóstico:** `python3 <plugin>/scripts/synapse.py doctor` revisa el intérprete, los manifiestos, la versión de cada CLI, el delta de Laya y los logs.
 - **Trazas:** Claude Code escribe en `${CLAUDE_CONFIG_DIR:-~/.claude}/logs/synapse/`; los demás agentes en `~/.local/state/synapse/logs/` (`%LOCALAPPDATA%\synapse\logs` en Windows). `scripts/synapse.py log --host codex` las muestra.
-- **Config por proyecto:** `.synapse/commands.json` y `.synapse/secrets.json`, con respaldo en los archivos `.claude/synapse-*.json`.
+- **Configuración por capas:** usuario (`~/.config/agent-plugins/config.json`), proyecto (`.agent-plugins.json`) y local (`.agent-plugins.local.json`), sección `"synapse"`. Los archivos heredados `.synapse/*.json` y `.claude/synapse-*.json` se siguen leyendo. Ver [docs/research/configuracion](../../docs/research/configuracion/README.md).
 - **Límites:**
   - En Windows nativo, Synapse ya se importa y protege rutas y escrituras (incluido `Set-Content` de Codex), pero el análisis de comandos de PowerShell es parcial: el mínimo está en `windows.*` y la cobertura completa es el spec 002.
   - Laya no corre en Windows nativo (necesita sockets Unix).
@@ -186,14 +186,24 @@ positivos; todo lo peligroso lo detuvieron las reglas deterministas. Se enciende
 { "env": { "SYNAPSE_LAYA": "off" } }                             // apagada aunque haya lista
 ```
 
-### Comandos rutinarios por proyecto (`.claude/synapse-commands.json`)
+### Comandos de confianza (`synapse.trusted_commands`)
+
+Synapse no conoce ningún proyecto. Lo que un proyecto quiere aprobar sin preguntar lo declara en `.agent-plugins.json`, con su forma exacta: el prefijo `command` (expresión regular), las banderas opcionales `flags` con un valor seguro, los interruptores `switches` y, como máximo, una bandera obligatoria en `require` con sus valores. Se admiten un `cd` previo dentro del proyecto, `bash -c '...'` y un recorte de la salida con `tail` o `head`. Esta regla corre después de las de bloqueo y confirmación, así que nunca anula un `block` ni un `ask`. Editar el archivo pide confirmación.
+
+```json
+{ "synapse": { "trusted_commands": [{ "id": "devtools.env_non_prod", "command": "bun devtools/run\\.ts env (?:set|unset)",
+  "flags": ["group", "key", "value"], "switches": ["yes"], "require": { "env": ["test", "local"] },
+  "reason": "CLI de devtools sobre un entorno de prueba" }] } }
+```
+
+### Comandos rutinarios (`synapse.routine_commands`)
 
 Los sub-comandos que empiezan con alguno de estos prefijos se tratan como desarrollo rutinario: Laya no los
 evalúa (decisión `pass`; Claude Code aplica sus permisos normales). Las reglas de bloqueo y confirmación
 siguen aplicando antes. Editar el archivo pide confirmación (`protect_files`).
 
 ```json
-{ "routine_commands": ["bun devtools/run.ts", "graphify"] }
+{ "synapse": { "routine_commands": ["bun devtools/run.ts", "graphify"] } }
 ```
 
 Para proponer la lista a partir de la traza de un proyecto:

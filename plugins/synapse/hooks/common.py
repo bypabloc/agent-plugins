@@ -89,6 +89,10 @@ ASK_PATTERNS = (
     ".claude/synapse-commands.json",
     ".claude/synapse-secrets.json",
     ".synapse/",
+    # Configuración de los plugins por capas: el agente no amplía sus propias reglas sin aprobación
+    ".agent-plugins.json",
+    ".agent-plugins.local.json",
+    "agent-plugins/config.json",
     # Gobierno de los otros hosts (spec 001 · R-03): hooks, permisos, reglas y plugins que el agente no debe tocar solo
     ".codex/config.toml",
     ".codex/hooks.json",
@@ -206,7 +210,10 @@ def project_root(cwd: str = "") -> str:
 
 
 def project_config_path(name: str, cwd: str = "") -> str | None:
-    """Config de Synapse por proyecto: `.synapse/<name>.json` (neutro) gana sobre `.claude/synapse-<name>.json`."""
+    """Config heredada de Synapse por proyecto: `.synapse/<name>.json` gana sobre `.claude/synapse-<name>.json`.
+
+    Sigue leyéndose como la capa más baja del proyecto; la configuración vigente es `.agent-plugins.json` (plugin_config).
+    """
     root = project_root(cwd)
     if not root:
         return None
@@ -216,6 +223,89 @@ def project_config_path(name: str, cwd: str = "") -> str | None:
         log_step("config.legacy_ignored", used=found[0], ignored=found[1])
     return found[0] if found else None
 
+
+# Configuración de los plugins del monorepo, por capas (de menor a mayor prioridad):
+#   1. usuario:  $AGENT_PLUGINS_CONFIG, o $XDG_CONFIG_HOME/agent-plugins/config.json (por defecto
+#                ~/.config/agent-plugins/config.json, también en Windows: la misma ruta para todos los hosts)
+#   2. proyecto, heredada: .synapse/<name>.json o .claude/synapse-<name>.json (solo Synapse)
+#   3. proyecto: <raíz>/.agent-plugins.json (versionado)
+#   4. local:    <raíz>/.agent-plugins.local.json (no versionado)
+# Cada archivo tiene una sección por plugin ("synapse", "session-handoff"). Los objetos se combinan clave por clave,
+# las listas se suman sin duplicados y un valor simple de una capa alta reemplaza al de una baja. El código de los
+# plugins no conoce ningún proyecto: lo propio de cada uno vive en estos archivos.
+PROJECT_CONFIG_FILE = ".agent-plugins.json"
+LOCAL_CONFIG_FILE = ".agent-plugins.local.json"
+LEGACY_CONFIG_NAMES = ("commands", "secrets")
+
+
+def user_config_path() -> Path:
+    explicit = os.environ.get("AGENT_PLUGINS_CONFIG")
+    if explicit:
+        return Path(explicit)
+    if os.environ.get("XDG_CONFIG_HOME"):
+        return Path(os.environ["XDG_CONFIG_HOME"]) / "agent-plugins" / "config.json"
+    return Path.home() / ".config" / "agent-plugins" / "config.json"
+
+
+def merge_config(low: object, high: object) -> object:
+    """Combina dos capas: objetos clave por clave, listas sumadas sin duplicados, y si no, gana la capa alta."""
+    if isinstance(low, dict) and isinstance(high, dict):
+        merged = dict(low)
+        for key, value in high.items():
+            merged[key] = merge_config(low[key], value) if key in low else value
+        return merged
+    if isinstance(low, list) and isinstance(high, list):
+        out = list(low)
+        for item in high:
+            if item not in out:
+                out.append(item)
+        return out
+    return high
+
+
+def _read_json(path: str | Path) -> dict | None:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        log_step("config.invalid", path=str(path), error=type(exc).__name__)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def config_files(cwd: str = "") -> list[str]:
+    """Los archivos de configuración presentes, de menor a mayor prioridad."""
+    files = [str(user_config_path())]
+    root = project_root(cwd)
+    if root:
+        files += [os.path.join(root, PROJECT_CONFIG_FILE), os.path.join(root, LOCAL_CONFIG_FILE)]
+    return [f for f in files if os.path.isfile(f)]
+
+
+def plugin_config(plugin: str, cwd: str = "") -> dict:
+    """La sección `plugin` de todas las capas, combinada. Un archivo ausente o inválido no aporta nada."""
+    layers: list[dict] = []
+    user = _read_json(user_config_path())
+    if user and isinstance(user.get(plugin), dict):
+        layers.append(user[plugin])
+    if plugin == "synapse":
+        for name in LEGACY_CONFIG_NAMES:
+            path = project_config_path(name, cwd)
+            legacy = _read_json(path) if path else None
+            if legacy:
+                layers.append(legacy)
+    root = project_root(cwd)
+    if root:
+        for name in (PROJECT_CONFIG_FILE, LOCAL_CONFIG_FILE):
+            data = _read_json(os.path.join(root, name))
+            if data and isinstance(data.get(plugin), dict):
+                layers.append(data[plugin])
+    merged: object = {}
+    for layer in layers:
+        merged = merge_config(merged, layer)
+    return merged if isinstance(merged, dict) else {}
 
 def claude_log_dir() -> Path:
     claude_dir = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")

@@ -55,7 +55,7 @@ from common import (
     emit_decision,
     get_laya_router,
     log_step,
-    project_config_path,
+    plugin_config,
     read_hook_input,
     record_audit_log,
     run_main,
@@ -167,18 +167,11 @@ def candidate_lines(content: str) -> list[str]:
 
 
 def project_password_values(cwd: str = "") -> frozenset[str]:
-    """`password_rule_values` de $CLAUDE_PROJECT_DIR (o cwd)/.claude/synapse-secrets.json.
+    """`synapse.password_rule_values` de la configuración (common.plugin_config).
 
-    Archivo ausente o inválido -> conjunto vacío (la firma bloquea como siempre).
+    Sin configuración -> conjunto vacío (la firma bloquea como siempre).
     """
-    path = project_config_path("secrets", cwd)
-    if not path:
-        return frozenset()
-    try:
-        with open(path, encoding="utf-8") as fh:
-            values = json.load(fh).get("password_rule_values")
-    except (OSError, ValueError, AttributeError):
-        return frozenset()
+    values = plugin_config("synapse", cwd).get("password_rule_values")
     if not isinstance(values, list):
         return frozenset()
     return frozenset(v for v in values if isinstance(v, str))

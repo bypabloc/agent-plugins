@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bypabloc/agent-plugins/main/docs/agent-plugins.schema.json",
+  "title": "Configuración de los plugins bypabloc-agents",
+  "description": "Un archivo por capa: ~/.config/agent-plugins/config.json (usuario), .agent-plugins.json (proyecto) y .agent-plugins.local.json (local). Ver docs/research/configuracion/README.md.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "synapse": {
+      "type": "object",
+      "properties": {
+        "trusted_commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string",
+                "description": "Expresión regular del prefijo (sin grupos con nombre)."
+              },
+              "flags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                },
+                "description": "Banderas opcionales --nombre=valor con un valor seguro."
+              },
+              "switches": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                },
+                "description": "Interruptores opcionales sin valor."
+              },
+              "require": {
+                "type": "object",
+                "maxProperties": 1,
+                "additionalProperties": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  }
+                },
+                "description": "Una bandera obligatoria y sus valores permitidos."
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "routine_commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "password_rule_values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "session-handoff": {
+      "type": "object",
+      "properties": {
+        "blockReasons": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "context": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "specsDir": {
+          "type": "string"
+        },
+        "decisionsDir": {
+          "type": "string"
+        },
+        "pendingDir": {
+          "type": "string"
+        },
+        "closing": {
+          "type": "string"
+        },
+        "phases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "usageLimit": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}
