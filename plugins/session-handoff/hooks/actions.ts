@@ -5,7 +5,7 @@
  */
 import {
   askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
-  missingHashes, pendingText, progressFields, stopDecision, tooLong, unboundMessage,
+  missingHashes, pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
@@ -153,14 +153,15 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
   }
   const progress = c.event.paths.map(p => p.replace(/\\/g, '/')).find(p => PROGRESS_PATH.test(p))
   if (!progress) return null
-  return progressNotes((await c.io.read(absolute(progress, c.cwd))) ?? '')
+  const max = (await configOf(c.io, h.place.root)).progressMaxLines
+  return progressNotes((await c.io.read(absolute(progress, c.cwd))) ?? '', max)
 }
 
 const absolute = (p: string, cwd: string): string => (/^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, '/')}/${p}`)
 
-function progressNotes(text: string): string | null {
+function progressNotes(text: string, max: number): string | null {
   const long = tooLong(progressFields(text))
-  return [long.length ? longText(long) : null, badPhaseText(text)].filter(Boolean).join('\n') || null
+  return [long.length ? longText(long) : null, badPhaseText(text), sizeText(text, max)].filter(Boolean).join('\n') || null
 }
 
 /** The question tool while a spec runs: denied unless PROGRESS.md carries one of the project's block reasons. */
@@ -234,7 +235,7 @@ async function stopAnswer(c: Ctx & { active: boolean }, h: Here): Promise<string
   let notes: string | null = null
   let landed: string[] = []
   if (c.host === 'antigravity') {
-    notes = progressNotes(progress)
+    notes = progressNotes(progress, (await configOf(c.io, h.place.root)).progressMaxLines)
     if (h.state.headAtStart) {
       const log = await c.io.git(h.place.root, ['log', '--first-parent', '--no-merges', '--format=%h', `${h.state.headAtStart}..HEAD`])
       landed = log.split('\n').map(s => s.trim()).filter(Boolean).reverse()

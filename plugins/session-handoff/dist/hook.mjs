@@ -104,10 +104,11 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
+var PROGRESS_MAX_LINES = 150;
 var MAX_BLOCKS = 3;
 var EXCERPT_MAX = 6000;
 var LABELS = {
@@ -179,7 +180,8 @@ function parseConfig(text) {
     pendingDir: str(raw.pendingDir),
     closing: str(raw.closing),
     phases,
-    usageLimit: parseLimitConfig(raw.usageLimit)
+    usageLimit: parseLimitConfig(raw.usageLimit),
+    progressMaxLines: typeof raw.progressMaxLines === "number" && Number.isInteger(raw.progressMaxLines) && raw.progressMaxLines >= 20 ? raw.progressMaxLines : PROGRESS_MAX_LINES
   };
 }
 function progressFields(text) {
@@ -420,6 +422,14 @@ function pendingText(work, hashes) {
   return `[session-handoff] PROGRESS.md de ${work} no tiene ${hashes.length === 1 ? "el commit" : "los commits"} ` + `${hashes.join(", ")}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` + "step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, " + "tras compactar se repite trabajo.";
 }
 var STALE_MS = 45 * 60000;
+function sizeText(text, max) {
+  const lines = text.split(`
+`).length - (text.endsWith(`
+`) ? 1 : 0);
+  if (lines <= max)
+    return null;
+  return `[session-handoff] PROGRESS.md tiene ${lines} líneas (máximo ${max}). Resúmelo ahora: estado actual, no bitácora. ` + "Deja en Done una línea por spec o grupo cerrado con sus hashes (`Done: spec 18, PR #99, merge 47b4a972`), borra " + "el detalle que ya está en git o en las specs y lleva lo que siga valiendo a NOTES.md. Luego sigue con el Next step.";
+}
 
 // hooks/store.ts
 var SAFE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -708,12 +718,13 @@ async function afterTool(c, h) {
   const progress = c.event.paths.map((p) => p.replace(/\\/g, "/")).find((p) => PROGRESS_PATH.test(p));
   if (!progress)
     return null;
-  return progressNotes(await c.io.read(absolute(progress, c.cwd)) ?? "");
+  const max = (await configOf(c.io, h.place.root)).progressMaxLines;
+  return progressNotes(await c.io.read(absolute(progress, c.cwd)) ?? "", max);
 }
 var absolute = (p, cwd) => /^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, "/")}/${p}`;
-function progressNotes(text) {
+function progressNotes(text, max) {
   const long = tooLong(progressFields(text));
-  return [long.length ? longText(long) : null, badPhaseText(text)].filter(Boolean).join(`
+  return [long.length ? longText(long) : null, badPhaseText(text), sizeText(text, max)].filter(Boolean).join(`
 `) || null;
 }
 async function askQuestion(c) {
@@ -771,7 +782,7 @@ async function stopAnswer(c, h) {
   let notes = null;
   let landed = [];
   if (c.host === "antigravity") {
-    notes = progressNotes(progress);
+    notes = progressNotes(progress, (await configOf(c.io, h.place.root)).progressMaxLines);
     if (h.state.headAtStart) {
       const log = await c.io.git(h.place.root, ["log", "--first-parent", "--no-merges", "--format=%h", `${h.state.headAtStart}..HEAD`]);
       landed = log.split(`

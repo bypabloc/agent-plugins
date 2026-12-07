@@ -108,6 +108,8 @@ La reanudación vive en el proceso de Claude Code: si cierras la terminal, no ha
 
 ## Configuración (opcional)
 
+`progressMaxLines` (por defecto 150, mínimo 20): con más líneas, escribir `PROGRESS.md` trae el aviso de resumirlo.
+
 Sección `"session-handoff"` de la configuración por capas de los plugins: usuario (`~/.config/agent-plugins/config.json`), proyecto (`.agent-plugins.json`) y local (`.agent-plugins.local.json`). El archivo heredado `.claude/session-handoff.json` se sigue leyendo, con el objeto suelto. Todo es opcional; sin archivos, el plugin usa los valores por defecto. Ver [docs/research/configuracion](../../docs/research/configuracion/README.md). El ejemplo muestra las claves de la sección:
 
 ```json
