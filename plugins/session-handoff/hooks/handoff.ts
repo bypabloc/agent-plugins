@@ -7,11 +7,16 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.0'
+export const VERSION = '0.7.1'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
 export const LINE_MAX = 120
+/**
+ * PROGRESS.md past this many lines asks to be summed up (config `progressMaxLines`). The writing rules aim at 60;
+ * a batch session reached 534 lines and every compaction reinjected all of them (seen 2026-12-07).
+ */
+export const PROGRESS_MAX_LINES = 150
 export const MAX_BLOCKS = 3
 export const EXCERPT_MAX = 6000
 const LABELS = {
@@ -65,7 +70,7 @@ export function configLayer(text: string | null, section?: string): Record<strin
 
 /** The resolved config: the layers of `configOf` (store.ts) over the defaults. */
 export type Config = Required<Pick<HandoffConfig, 'blockReasons' | 'context' | 'specsDir' | 'phases'>> &
-  Pick<HandoffConfig, 'decisionsDir' | 'pendingDir' | 'closing'> & { usageLimit: LimitConfig }
+  Pick<HandoffConfig, 'decisionsDir' | 'pendingDir' | 'closing'> & { usageLimit: LimitConfig; progressMaxLines: number }
 
 /** Reads the project config; a missing file, bad JSON or a field of the wrong type falls back to the default. */
 export function parseConfig(text: string | null): Config {
@@ -97,6 +102,10 @@ export function parseConfig(text: string | null): Config {
     closing: str(raw.closing),
     phases,
     usageLimit: parseLimitConfig(raw.usageLimit),
+    progressMaxLines:
+      typeof raw.progressMaxLines === 'number' && Number.isInteger(raw.progressMaxLines) && raw.progressMaxLines >= 20
+        ? raw.progressMaxLines
+        : PROGRESS_MAX_LINES,
   }
 }
 
@@ -563,5 +572,16 @@ export function staleText(work: string, minutes: number): string {
     `[session-handoff] PROGRESS.md de ${work} no cambia desde hace ${minutes} min mientras sigues trabajando. ` +
     'Ponlo al día ahora (Current, Remaining y Next step) y, si hay un grupo listo, haz commit y anota su hash: una ' +
     'compactación reinyecta lo que dice el disco, no lo que hiciste desde entonces.'
+  )
+}
+
+/** The nudge to sum PROGRESS.md up once it is past `max` lines, or null. */
+export function sizeText(text: string, max: number): string | null {
+  const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+  if (lines <= max) return null
+  return (
+    `[session-handoff] PROGRESS.md tiene ${lines} líneas (máximo ${max}). Resúmelo ahora: estado actual, no bitácora. ` +
+    'Deja en Done una línea por spec o grupo cerrado con sus hashes (`Done: spec 18, PR #99, merge 47b4a972`), borra ' +
+    'el detalle que ya está en git o en las specs y lleva lo que siga valiendo a NOTES.md. Luego sigue con el Next step.'
   )
 }

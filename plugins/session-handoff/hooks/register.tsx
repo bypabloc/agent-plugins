@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
 import { askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText, missingHashes,
-  pendingText, progressFields, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
+  pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
@@ -269,7 +269,9 @@ async function afterTool<R extends { block?: string }>(
   await pending($, e.session_id)
   const text = await $.fs.read(path).then(t => t as string, () => '')
   const long = tooLong(progressFields(text))
-  const notes = [long.length ? longText(long) : null, badPhaseText(text), duplicateText(text)]
+  const { io, place } = await here($)
+  const size = sizeText(text, (await configOf(io, place.root)).progressMaxLines)
+  const notes = [long.length ? longText(long) : null, badPhaseText(text), duplicateText(text), size]
     .filter(Boolean).join('\n') // fmt: skip
   return notes ? { ...result, block: notes } : result
 }

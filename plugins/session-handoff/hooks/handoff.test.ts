@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { BATCH_TEXT, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
-  progressFields, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
+  progressFields, PROGRESS_MAX_LINES, sizeText, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
 const PENDING = 'Status: in-progress\nPhase: implementation\nNext step: commit group 2\n'
 const defaults = parseConfig(null)
@@ -291,4 +291,16 @@ test('una espera, un bloqueo o un trabajo terminado no piden ponerse al día', (
     const first = staleCheck(null, text, 0)
     expect(staleCheck(first.state, text, STALE_MS * 3).nudge).toBe(false)
   }
+})
+
+test('un PROGRESS.md de más de 150 líneas pide resumirse; el proyecto puede cambiar el máximo', () => {
+  // Seen 2026-12-07: batch handoffs of 135 to 534 lines; each compaction reinjected all of them.
+  const lines = (n: number) => `${PENDING}${'Done: x\n'.repeat(n - 3)}`
+  expect(sizeText(lines(PROGRESS_MAX_LINES), PROGRESS_MAX_LINES)).toBeNull()
+  const told = sizeText(lines(534), PROGRESS_MAX_LINES)
+  expect(told).toContain('PROGRESS.md tiene 534 líneas (máximo 150)')
+  expect(told).toContain('Resúmelo ahora')
+  expect(parseConfig('{"progressMaxLines": 80}').progressMaxLines).toBe(80)
+  expect(parseConfig('{"progressMaxLines": 5}').progressMaxLines).toBe(PROGRESS_MAX_LINES)
+  expect(parseConfig(null).progressMaxLines).toBe(PROGRESS_MAX_LINES)
 })

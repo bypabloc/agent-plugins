@@ -27,6 +27,8 @@ export type HandoffConfig = {
   pendingDir?: string
   /** Replaces the closing instruction shown once `Status: done`. */
   closing?: string
+  /** Past this many lines PROGRESS.md asks to be summed up when written. Default 150, minimum 20. */
+  progressMaxLines?: number
   /** Phase → text that replaces the plugin's instruction for that phase (`implementation`, `verification`, …). */
   phases?: Record<string, string>
   /** The subscription's usage limits: warn, wrap up and compact, resume after the reset (hooks/limits.ts). */
