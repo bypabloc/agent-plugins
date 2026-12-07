@@ -422,3 +422,12 @@ test('trabajar 45 min con PROGRESS.md quieto trae un aviso para ponerlo al día,
   await clock.advance(2 * 60_000)
   expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
 })
+
+test('escribir un PROGRESS.md de más de 150 líneas trae el aviso de resumirlo', async ($, on) => {
+  const path = `${ROOT}/tmp/handoff/012-x/PROGRESS.md`
+  const files = bound({ [path]: `${PENDING}${'Done: hito\n'.repeat(200)}` })
+  world(on, files)
+  const result = await $.classic.PostToolUse({ tool_name: 'Edit', tool_input: { file_path: path }, tool_response: {},
+    tool_use_id: 'e1', session_id: SESSION }) // fmt: skip
+  expect(result.block).toContain('PROGRESS.md tiene 203 líneas (máximo 150)')
+})
