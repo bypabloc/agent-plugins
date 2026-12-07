@@ -782,7 +782,7 @@ async function stopAnswer(c, h) {
   let notes = null;
   let landed = [];
   if (c.host === "antigravity") {
-    notes = progressNotes(progress);
+    notes = progressNotes(progress, (await configOf(c.io, h.place.root)).progressMaxLines);
     if (h.state.headAtStart) {
       const log = await c.io.git(h.place.root, ["log", "--first-parent", "--no-merges", "--format=%h", `${h.state.headAtStart}..HEAD`]);
       landed = log.split(`
