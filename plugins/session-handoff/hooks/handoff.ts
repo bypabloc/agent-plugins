@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.1'
+export const VERSION = '0.7.2'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -324,6 +324,16 @@ export function badPhaseText(progress: string): string | null {
   return (
     `[session-handoff] \`Phase: ${value.slice(0, 60)}\` no es una fase: empieza la línea con ${PHASES.join(', ')} ` +
     '(una nota puede ir después). Sin una fase válida, Stop no reconoce external-wait.'
+  )
+}
+
+/** The warning for a `Status:` line that is not in-progress, done or blocked (the plugin then reads no status), or null. */
+export function badStatusText(progress: string): string | null {
+  const value = /^[\s>*-]*\**Status\**\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1]
+  if (!value || progressFields(progress).status) return null
+  return (
+    `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` +
+    '(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.'
   )
 }
 
