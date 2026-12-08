@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.1";
+var VERSION = "0.7.2";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -313,6 +313,12 @@ function badPhaseText(progress) {
   if (!value || progressFields(progress).phase)
     return null;
   return `[session-handoff] \`Phase: ${value.slice(0, 60)}\` no es una fase: empieza la línea con ${PHASES.join(", ")} ` + "(una nota puede ir después). Sin una fase válida, Stop no reconoce external-wait.";
+}
+function badStatusText(progress) {
+  const value = /^[\s>*-]*\**Status\**\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1];
+  if (!value || progressFields(progress).status)
+    return null;
+  return `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` + "(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.";
 }
 function longText(labels) {
   return `[session-handoff] Cada línea de estado es corta (máximo ${LINE_MAX} caracteres); el historial y el detalle van ` + `en el cuerpo de PROGRESS.md, debajo. Largas ahora: ${labels.join(", ")}.`;
@@ -724,7 +730,7 @@ async function afterTool(c, h) {
 var absolute = (p, cwd) => /^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, "/")}/${p}`;
 function progressNotes(text, max) {
   const long = tooLong(progressFields(text));
-  return [long.length ? longText(long) : null, badPhaseText(text), sizeText(text, max)].filter(Boolean).join(`
+  return [long.length ? longText(long) : null, badStatusText(text), badPhaseText(text), sizeText(text, max)].filter(Boolean).join(`
 `) || null;
 }
 async function askQuestion(c) {

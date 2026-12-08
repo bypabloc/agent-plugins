@@ -4,7 +4,7 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, badPhaseText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+  askDeniedText, badPhaseText, badStatusText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   missingHashes, pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
@@ -161,7 +161,7 @@ const absolute = (p: string, cwd: string): string => (/^([A-Za-z]:)?\//.test(p) 
 
 function progressNotes(text: string, max: number): string | null {
   const long = tooLong(progressFields(text))
-  return [long.length ? longText(long) : null, badPhaseText(text), sizeText(text, max)].filter(Boolean).join('\n') || null
+  return [long.length ? longText(long) : null, badStatusText(text), badPhaseText(text), sizeText(text, max)].filter(Boolean).join('\n') || null
 }
 
 /** The question tool while a spec runs: denied unless PROGRESS.md carries one of the project's block reasons. */
