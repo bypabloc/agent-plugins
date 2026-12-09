@@ -8,6 +8,7 @@ Ver docs/bitacora/versiones/1.9.0.md.
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
@@ -92,3 +93,22 @@ def decide(command: str, cwd) -> str:
 )
 def test_borrado_en_worktree(repos, command: str, lugar: str, expected: str) -> None:
     assert decide(command, repos[lugar]) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param("cp tests/e2e/generados-x/a.ts tests/e2e/generados-x/b.ts; rm -f tests/e2e/generados-x/b.ts", id="cp_y_rm_del_temporal"),
+        pytest.param("make build && rm -rf tests/e2e/generados-x", id="otro_subcomando_no_trivial"),
+    ],
+)
+def test_borrado_encadenado_explica_que_se_separe(repos, command: str) -> None:
+    """Visto en un proyecto con Claude Code en WSL: un rm del temporal que el mismo comando copió pedía confirmación
+    diciendo «archivos permanentes». Solo se aprobaría: el texto debe decir por qué pregunta y cómo seguir."""
+    result = run_in_process(
+        "block_dangerous", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repos["wt"])}
+    )
+    assert result.decision == "ask"
+    reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "en su propio comando" in reason
+    assert "archivos permanentes" not in reason
