@@ -4,7 +4,7 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, badPhaseText, badStatusText, gapsText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+  askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   missingHashes, pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
@@ -154,7 +154,9 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
   const progress = c.event.paths.map(p => p.replace(/\\/g, '/')).find(p => PROGRESS_PATH.test(p))
   if (!progress) return null
   const max = (await configOf(c.io, h.place.root)).progressMaxLines
-  return progressNotes((await c.io.read(absolute(progress, c.cwd))) ?? '', max)
+  const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? ''
+  const unbound = work ? null : unboundWriteText(name, handoffDir(h.place.store), c.session, writeTools(c.host))
+  return joined(unbound, progressNotes((await c.io.read(absolute(progress, c.cwd))) ?? '', max))
 }
 
 const absolute = (p: string, cwd: string): string => (/^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, '/')}/${p}`)
