@@ -442,3 +442,14 @@ test('escribir un PROGRESS.md con Status: running lo nombra en el acto', async (
   files[path] = 'Status: in-progress (sesión retomada).\nPhase: implementation\nNext step: y'
   expect((await write()).block).toBeUndefined()
 })
+
+test('escribir un PROGRESS.md con ## Next step en vez de la línea Next step: lo nombra en el acto', async ($, on) => {
+  const path = `${ROOT}/tmp/handoff/012-x/PROGRESS.md`
+  const files = bound({ [path]: 'Status: in-progress\n\n## Next step\ncorrer la suite' })
+  world(on, files)
+  const write = () => $.classic.PostToolUse({ tool_name: 'Edit', tool_input: { file_path: path }, tool_response: {},
+    tool_use_id: 't1', session_id: SESSION }) // fmt: skip
+  expect((await write()).block).toContain('`Next step:`')
+  files[path] = 'Status: in-progress\nPhase: implementation\nNext step: correr la suite'
+  expect((await write()).block).toBeUndefined()
+})
