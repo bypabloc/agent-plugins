@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.2'
+export const VERSION = '0.7.3'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -339,6 +339,18 @@ export function badStatusText(progress: string): string | null {
 
 /** Lines Stop decides on: a second one is ignored, so the agent believes a state the plugin never sees. */
 const SINGLE = ['Status', 'Phase', 'Next step'] as const
+
+/** The warning for a Status, Phase or Next step line that is missing (a `## Next step` heading does not count), or null. */
+export function gapsText(progress: string): string | null {
+  if (progressFields(progress).status === 'done') return null
+  const gaps = SINGLE.filter(label => !new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:`, 'im').test(progress))
+  if (!gaps.length) return null
+  return (
+    `[session-handoff] PROGRESS.md no tiene ${gaps.map(g => `\`${g}:\``).join(', ')}: el plugin lee líneas «Etiqueta: valor» ` +
+    'arriba del archivo (un título ## no cuenta). Sin Next step, Stop deja terminar el turno con trabajo pendiente. ' +
+    'Agrégalas arriba, una por línea; el detalle puede seguir debajo.'
+  )
+}
 
 /** The warning for a Status, Phase or Next step line written more than once (only the first counts), or null. */
 export function duplicateText(progress: string): string | null {

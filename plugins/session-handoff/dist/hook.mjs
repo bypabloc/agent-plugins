@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.2";
+var VERSION = "0.7.3";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -319,6 +319,15 @@ function badStatusText(progress) {
   if (!value || progressFields(progress).status)
     return null;
   return `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` + "(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.";
+}
+var SINGLE = ["Status", "Phase", "Next step"];
+function gapsText(progress) {
+  if (progressFields(progress).status === "done")
+    return null;
+  const gaps = SINGLE.filter((label) => !new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:`, "im").test(progress));
+  if (!gaps.length)
+    return null;
+  return `[session-handoff] PROGRESS.md no tiene ${gaps.map((g) => `\`${g}:\``).join(", ")}: el plugin lee líneas «Etiqueta: valor» ` + "arriba del archivo (un título ## no cuenta). Sin Next step, Stop deja terminar el turno con trabajo pendiente. " + "Agrégalas arriba, una por línea; el detalle puede seguir debajo.";
 }
 function longText(labels) {
   return `[session-handoff] Cada línea de estado es corta (máximo ${LINE_MAX} caracteres); el historial y el detalle van ` + `en el cuerpo de PROGRESS.md, debajo. Largas ahora: ${labels.join(", ")}.`;
@@ -730,7 +739,7 @@ async function afterTool(c, h) {
 var absolute = (p, cwd) => /^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, "/")}/${p}`;
 function progressNotes(text, max) {
   const long = tooLong(progressFields(text));
-  return [long.length ? longText(long) : null, badStatusText(text), badPhaseText(text), sizeText(text, max)].filter(Boolean).join(`
+  return [long.length ? longText(long) : null, badStatusText(text), gapsText(text), badPhaseText(text), sizeText(text, max)].filter(Boolean).join(`
 `) || null;
 }
 async function askQuestion(c) {

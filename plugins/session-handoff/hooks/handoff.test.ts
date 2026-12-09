@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { badStatusText, BATCH_TEXT, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
+import { badStatusText, BATCH_TEXT, gapsText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
   progressFields, PROGRESS_MAX_LINES, sizeText, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
@@ -312,4 +312,14 @@ test('un Status que no es in-progress, done ni blocked se nombra; con uno válid
   expect(badStatusText('Status: in-progress (2026-12-08): spec 24 en F3.\nNext step: y')).toBeNull()
   expect(badStatusText('Status: blocked — cost: cloud GPU')).toBeNull()
   expect(badStatusText('Next step: y')).toBeNull()
+})
+
+test('un PROGRESS.md con títulos en vez de Phase: y Next step: nombra las líneas que Stop no encuentra', () => {
+  const headings = '# e2e-impact\n\nStatus: in-progress\n\n## Done\n- 47066401 feat\n\n## Next step\npgrep -fa run.ts'
+  const told = gapsText(headings)
+  expect(told).toContain('`Phase:`')
+  expect(told).toContain('`Next step:`')
+  expect(told).not.toContain('`Status:`')
+  expect(gapsText('Status: in-progress\nPhase: implementation\nNext step: y')).toBeNull()
+  expect(gapsText('Status: done\n\n## Cierre')).toBeNull()
 })
