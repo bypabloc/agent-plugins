@@ -15,6 +15,7 @@ sesiones reales y qué se aprendió en el camino. Es el changelog largo; el cort
 
 | Versión | Fecha | Commit | Resumen |
 | :--- | :--- | :--- | :--- |
+| [0.7.4](versiones/0.7.4.md) | 2026-12-09 | ver el tag `session-handoff-v0.7.4` | El aviso de commits sin anotar nombra unos pocos y cuenta el resto: un lote de commits ya no lo hace crecer. |
 | [0.7.3](versiones/0.7.3.md) | 2026-12-08 | ver el tag `session-handoff-v0.7.3` | Un PROGRESS.md sin `Status:`, `Phase:` o `Next step:` las nombra al escribirse. |
 | [0.7.2](versiones/0.7.2.md) | 2026-12-08 | ver el tag `session-handoff-v0.7.2` | Un `Status:` que no es in-progress, done ni blocked se nombra al escribir PROGRESS.md. |
 | [0.5.3](versiones/0.5.3.md) | 2026-11-21 | ver el tag `session-handoff-v0.5.3` | Un Stop continuado en el mismo turno vuelve a evaluar PROGRESS.md; antes repetía el bloqueo guardado. |

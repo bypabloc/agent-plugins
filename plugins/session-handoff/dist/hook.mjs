@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.3";
+var VERSION = "0.7.4";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -431,10 +431,12 @@ var join = (base, dir) => !dir ? base : /^([a-z]:)?[\/]/i.test(dir) ? dir : `${b
 function missingHashes(hashes, progress) {
   return [...new Set(hashes.filter(Boolean))].filter((h) => !progress.includes(h));
 }
+var PENDING_SHOWN = 6;
 function pendingText(work, hashes) {
   if (!hashes.length)
     return null;
-  return `[session-handoff] PROGRESS.md de ${work} no tiene ${hashes.length === 1 ? "el commit" : "los commits"} ` + `${hashes.join(", ")}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` + "step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, " + "tras compactar se repite trabajo.";
+  const named = hashes.length <= PENDING_SHOWN ? hashes.join(", ") : `${hashes.slice(0, PENDING_SHOWN / 2).join(", ")} … ${hashes.slice(-PENDING_SHOWN / 2).join(", ")} ` + `(${hashes.length} commits; \`git log --format=%h\` los lista todos; uno por grupo con su rango basta)`;
+  return `[session-handoff] PROGRESS.md de ${work} no tiene ${hashes.length === 1 ? "el commit" : "los commits"} ` + `${named}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` + "step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, " + "tras compactar se repite trabajo.";
 }
 var STALE_MS = 45 * 60000;
 function sizeText(text, max) {

@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.3'
+export const VERSION = '0.7.4'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -552,11 +552,19 @@ export function missingHashes(hashes: string[], progress: string): string[] {
 }
 
 /** The reminder for the commits PROGRESS.md does not name yet, or null when it names them all. */
+/** Hashes named in the commit reminder: past this, the first and last ones and a count (a batch of commits made it grow per commit). */
+export const PENDING_SHOWN = 6
+
 export function pendingText(work: string, hashes: string[]): string | null {
   if (!hashes.length) return null
+  const named =
+    hashes.length <= PENDING_SHOWN
+      ? hashes.join(', ')
+      : `${hashes.slice(0, PENDING_SHOWN / 2).join(', ')} … ${hashes.slice(-PENDING_SHOWN / 2).join(', ')} ` +
+        `(${hashes.length} commits; \`git log --format=%h\` los lista todos; uno por grupo con su rango basta)`
   return (
     `[session-handoff] PROGRESS.md de ${work} no tiene ${hashes.length === 1 ? 'el commit' : 'los commits'} ` +
-    `${hashes.join(', ')}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` +
+    `${named}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` +
     'step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, ' +
     'tras compactar se repite trabajo.'
   )
