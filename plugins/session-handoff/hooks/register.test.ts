@@ -453,3 +453,16 @@ test('escribir un PROGRESS.md con ## Next step en vez de la línea Next step: lo
   files[path] = 'Status: in-progress\nPhase: implementation\nNext step: correr la suite'
   expect((await write()).block).toBeUndefined()
 })
+
+test('una sesión sin vínculo que escribe un PROGRESS.md recibe cómo vincularse', async ($, on) => {
+  const path = `${ROOT}/tmp/handoff/research-explorations/PROGRESS.md`
+  const files: Record<string, string> = { [path]: 'Status: in-progress\nPhase: implementation\nNext step: oleada 2' }
+  world(on, files)
+  const write = () => $.classic.PostToolUse({ tool_name: 'Write', tool_input: { file_path: path }, tool_response: {},
+    tool_use_id: 't1', session_id: SESSION }) // fmt: skip
+  const told = (await write()).block
+  expect(told).toContain('no está vinculada')
+  expect(told).toContain(`.sessions/${SESSION}`)
+  files[`${ROOT}/tmp/handoff/.sessions/${SESSION}`] = 'research-explorations'
+  expect((await write()).block).toBeUndefined()
+})

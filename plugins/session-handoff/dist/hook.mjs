@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.4";
+var VERSION = "0.7.5";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -321,6 +321,9 @@ function badStatusText(progress) {
   return `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` + "(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.";
 }
 var SINGLE = ["Status", "Phase", "Next step"];
+function unboundWriteText(work, base, session, writeTools) {
+  return `[session-handoff] Escribiste ${work}/PROGRESS.md, pero esta sesión no está vinculada a ningún trabajo: sin vínculo no ` + "hay aviso de commits sin anotar, ni Stop, ni reinyección del handoff al compactar. Si el trabajo es tuyo, escribe " + `${work} en ${base}/.sessions/${session}${writeTools ? ` con ${writeTools}` : ""}.`;
+}
 function gapsText(progress) {
   if (progressFields(progress).status === "done")
     return null;
@@ -736,7 +739,9 @@ async function afterTool(c, h) {
   if (!progress)
     return null;
   const max = (await configOf(c.io, h.place.root)).progressMaxLines;
-  return progressNotes(await c.io.read(absolute(progress, c.cwd)) ?? "", max);
+  const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? "";
+  const unbound = work ? null : unboundWriteText(name, handoffDir(h.place.store), c.session, writeTools(c.host));
+  return joined(unbound, progressNotes(await c.io.read(absolute(progress, c.cwd)) ?? "", max));
 }
 var absolute = (p, cwd) => /^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, "/")}/${p}`;
 function progressNotes(text, max) {
