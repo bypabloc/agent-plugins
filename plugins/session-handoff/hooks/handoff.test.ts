@@ -323,3 +323,14 @@ test('un PROGRESS.md con títulos en vez de Phase: y Next step: nombra las líne
   expect(gapsText('Status: in-progress\nPhase: implementation\nNext step: y')).toBeNull()
   expect(gapsText('Status: done\n\n## Cierre')).toBeNull()
 })
+
+test('con muchos commits sin anotar el aviso nombra unos pocos y cuenta el resto: no crece con cada commit', () => {
+  const hashes = Array.from({ length: 150 }, (_, i) => `${(0x10000000 + i).toString(16)}`)
+  const told = pendingText('research-product', hashes)!
+  expect(told).toContain('150 commits')
+  expect(told).toContain(hashes[0]!)
+  expect(told).toContain(hashes[149]!)
+  expect(told).not.toContain(hashes[75]!)
+  expect(told.length).toBeLessThan(700)
+  expect(pendingText('lote', ['70ff3be', 'a233899'])).toContain('70ff3be, a233899')
+})
