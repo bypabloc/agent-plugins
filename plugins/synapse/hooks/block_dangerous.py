@@ -1235,6 +1235,7 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
     system_tmp_redirects: list[str] = []
     all_targets_disposable = True
     all_targets_safe = True  # desechables o recuperables con git checkout
+    targets_safe_alone = True  # lo mismo, sin mirar los otros sub-comandos: ¿se aprobaría el borrado solo?
     others_ok = True  # ningun otro sub-comando escribe o ejecuta: sin eso no se puede aprobar el comando entero
     has_destructive_cmd = False
     for sc in extract_bash_tokens(command):
@@ -1307,6 +1308,7 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                 wt_paths += concrete
                 all_targets_disposable = all_targets_disposable and disposable
                 all_targets_safe = all_targets_safe and (disposable or recoverable)
+                targets_safe_alone = targets_safe_alone and (disposable or recoverable)
                 if recoverable:
                     recoverable_targets += candidates or []
                 log_step("structure.delete_target", target=p, resolved=candidates, disposable=disposable, recoverable=recoverable)
@@ -1375,7 +1377,16 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
         _decide("allow", f"Auto-aprobado: borrado dentro de un worktree enlazado, sin .git, hooks, reglas, handoff ni credenciales ({targets}).",
                 targets, "structure.worktree_delete", evidence={"targets": destructive_targets, "paths": wt_paths})
 
-    # 5. Borrado de archivos permanentes: la confirmación es segura, Laya no cambiaría la decisión
+    # 5. Borrado que se aprobaría solo, encadenado con pasos que escriben o ejecutan: un allow los aprobaría de rebote.
+    #    Se pregunta igual, pero el texto dice la razón real y cómo seguir sin preguntar.
+    if (has_destructive_cmd and destructive_targets and not others_ok and not protected_targets
+            and (targets_safe_alone or _worktree_delete_ok(wt_paths, cwd))):
+        _decide("ask", f"El borrado de {targets} se aprobaría solo, pero va en el mismo comando que otros pasos que escriben o "
+                "ejecutan, y Synapse no puede aprobarlos de rebote. Corre el borrado en su propio comando (sin cp, python "
+                "ni otros pasos) y pasa sin preguntar.", targets, "structure.permanent_delete",
+                evidence={"targets": destructive_targets, "chained": True})
+
+    # 5b. Borrado de archivos permanentes: la confirmación es segura, Laya no cambiaría la decisión
     if has_destructive_cmd and (not all_targets_disposable or protected_targets):
         _decide("ask", f"El comando intenta eliminar archivos permanentes o fuera de tmp/ ({targets}). Se requiere confirmación explícita.",
                 targets, "structure.permanent_delete", evidence={"targets": destructive_targets})
