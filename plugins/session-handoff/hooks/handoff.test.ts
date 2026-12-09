@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { badStatusText, BATCH_TEXT, gapsText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
+import { badStatusText, BATCH_TEXT, gapsText, unboundWriteText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
   progressFields, PROGRESS_MAX_LINES, sizeText, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
@@ -333,4 +333,10 @@ test('con muchos commits sin anotar el aviso nombra unos pocos y cuenta el resto
   expect(told).not.toContain(hashes[75]!)
   expect(told.length).toBeLessThan(700)
   expect(pendingText('lote', ['70ff3be', 'a233899'])).toContain('70ff3be, a233899')
+})
+
+test('el aviso de escritura sin vínculo nombra el trabajo y el archivo del vínculo', () => {
+  const told = unboundWriteText('research-explorations', '/r/tmp/handoff', 's1')
+  expect(told).toContain('research-explorations')
+  expect(told).toContain('/r/tmp/handoff/.sessions/s1')
 })
