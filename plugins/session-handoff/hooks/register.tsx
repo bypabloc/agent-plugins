@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText, missingHashes,
+import { askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
-import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf,
+import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, unnoted,
   progressOf, specOf, statusOf, takenOverBy } from './store' // fmt: skip
 import { keepTail, slim } from './tail'
 
@@ -149,7 +149,7 @@ async function pending($: EngineInterface, session: string, add: string[] = [], 
   if (!work) return null
   const landed = await landedCommits($, io)
   const known = withoutReplaced([...(await read($, pendingCommits)), ...(await storedPending($, session))], replaced)
-  const missing = missingHashes([...known, ...landed, ...add], await progressOf(io, place, work))
+  const missing = await unnoted(io, place.root, [...known, ...landed, ...add], await progressOf(io, place, work))
   await update($, pendingCommits, () => missing)
   await keepPending($, session, missing)
   return { io, place, work, missing }
