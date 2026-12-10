@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.5";
+var VERSION = "0.7.6";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -431,9 +431,6 @@ function commitDir(command, cwd) {
 }
 var native = (dir) => dir.replace(/^\/([a-z])\//i, (_, d) => `${d.toUpperCase()}:/`);
 var join = (base, dir) => !dir ? base : /^([a-z]:)?[\/]/i.test(dir) ? dir : `${base.replace(/[\/]+$/, "")}/${dir}`;
-function missingHashes(hashes, progress) {
-  return [...new Set(hashes.filter(Boolean))].filter((h) => !progress.includes(h));
-}
 var PENDING_SHOWN = 6;
 function pendingText(work, hashes) {
   if (!hashes.length)
@@ -553,6 +550,16 @@ async function logEvent(io, store, event) {
     await io.write(path, kept + line);
   } catch {}
 }
+async function unnoted(io, root, hashes, progress) {
+  const missing = [...new Set(hashes.filter(Boolean))].filter((h) => !progress.includes(h));
+  const ranges = [...progress.matchAll(/\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b/g)];
+  if (!missing.length || !ranges.length)
+    return missing;
+  const listed = [];
+  for (const [, from, to] of ranges)
+    listed.push(...(await io.git(root, ["rev-list", `${from}..${to}`])).split(/\s+/).filter(Boolean));
+  return missing.filter((h) => !listed.some((full) => full.startsWith(h) || h.startsWith(full)));
+}
 
 // hooks/state.ts
 var SAFE2 = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -655,7 +662,7 @@ async function compactMessage(c, place) {
 `);
 }
 async function missingCommits(c, h, work, extra) {
-  const missing = missingHashes([...h.state.pendingCommits, ...extra], await progressOf(c.io, h.place, work));
+  const missing = await unnoted(c.io, h.place.root, [...h.state.pendingCommits, ...extra], await progressOf(c.io, h.place, work));
   h.state.pendingCommits = missing;
   await saveState(c.io, h.place.store, h.state, c.now);
   return missing;
@@ -848,7 +855,7 @@ async function reminder(c) {
   if (!work)
     return null;
   const f = progressFields(await progressOf(c.io, h.place, work));
-  const pending = pendingText(work, missingHashes(h.state.pendingCommits, await progressOf(c.io, h.place, work)));
+  const pending = pendingText(work, await unnoted(c.io, h.place.root, h.state.pendingCommits, await progressOf(c.io, h.place, work)));
   const text = [`[session-handoff] Trabajo ${work}: Status ${f.status ?? "?"} · Phase ${f.phase ?? "?"} · Next step: ` + `${f.next_step ?? "?"} (${handoffDir(h.place.store)}/${work}/PROGRESS.md).`, pending].filter(Boolean).join(" ");
   return text.slice(0, REMINDER_MAX);
 }

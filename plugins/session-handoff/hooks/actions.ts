@@ -5,13 +5,13 @@
  */
 import {
   askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
-  missingHashes, pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
+  pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
   activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, progressOf,
-  specOf, takenOverBy,
+  specOf, takenOverBy, unnoted,
 } from './store' // fmt: skip
 import { type Host, TERMS } from './terms'
 
@@ -75,7 +75,7 @@ async function compactMessage(c: Ctx, place: Place): Promise<string> {
 
 /** The commits of the session that PROGRESS.md does not name yet, after adding `extra`; updates the state. */
 async function missingCommits(c: Ctx, h: Here, work: string, extra: string[]): Promise<string[]> {
-  const missing = missingHashes([...h.state.pendingCommits, ...extra], await progressOf(c.io, h.place, work))
+  const missing = await unnoted(c.io, h.place.root, [...h.state.pendingCommits, ...extra], await progressOf(c.io, h.place, work))
   h.state.pendingCommits = missing
   await saveState(c.io, h.place.store, h.state, c.now)
   return missing
@@ -277,7 +277,7 @@ export async function reminder(c: Ctx & { invocation: number }): Promise<string 
   const work = await currentWork(c.io, h.place, c.session)
   if (!work) return null
   const f = progressFields(await progressOf(c.io, h.place, work))
-  const pending = pendingText(work, missingHashes(h.state.pendingCommits, await progressOf(c.io, h.place, work)))
+  const pending = pendingText(work, await unnoted(c.io, h.place.root, h.state.pendingCommits, await progressOf(c.io, h.place, work)))
   const text = [`[session-handoff] Trabajo ${work}: Status ${f.status ?? '?'} · Phase ${f.phase ?? '?'} · Next step: ` +
     `${f.next_step ?? '?'} (${handoffDir(h.place.store)}/${work}/PROGRESS.md).`, pending].filter(Boolean).join(' ') // fmt: skip
   return text.slice(0, REMINDER_MAX)
