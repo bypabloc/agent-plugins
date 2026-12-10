@@ -152,3 +152,16 @@ export async function logEvent(io: Io, store: string, event: Record<string, unkn
     // a disk error must not break a hook
   }
 }
+
+/**
+ * The hashes PROGRESS.md still lacks, counting a range `A..B` written in it as noting every commit git lists in it
+ * (the commit reminder asks for one line per group with its range).
+ */
+export async function unnoted(io: Io, root: string, hashes: string[], progress: string): Promise<string[]> {
+  const missing = [...new Set(hashes.filter(Boolean))].filter(h => !progress.includes(h))
+  const ranges = [...progress.matchAll(/\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b/g)]
+  if (!missing.length || !ranges.length) return missing
+  const listed: string[] = []
+  for (const [, from, to] of ranges) listed.push(...(await io.git(root, ['rev-list', `${from}..${to}`])).split(/\s+/).filter(Boolean))
+  return missing.filter(h => !listed.some(full => full.startsWith(h) || h.startsWith(full)))
+}

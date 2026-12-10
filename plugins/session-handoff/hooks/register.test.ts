@@ -466,3 +466,17 @@ test('una sesión sin vínculo que escribe un PROGRESS.md recibe cómo vinculars
   files[`${ROOT}/tmp/handoff/.sessions/${SESSION}`] = 'research-explorations'
   expect((await write()).block).toBeUndefined()
 })
+
+test('un commit dentro de un rango A..B anotado en PROGRESS.md cuenta como anotado', async ($, on) => {
+  // Visto en un proyecto con Claude Code en WSL: el aviso pide «uno por grupo con su rango», la sesión anotó
+  // f6c55162..3364eedb y los commits del medio seguían pidiéndose en cada commit y fin de turno.
+  const files = bound()
+  world(on, files, { 'rev-list f6c55162..3364eedb': '3364eedb11\nae733640aa\n55ea92b7bb' })
+  const commit = (stdout: string) =>
+    $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, tool_response: { stdout },
+      tool_use_id: 't2', session_id: SESSION }) // fmt: skip
+  expect((await commit('[feature/012-x ae733640] fix: y')).block).toContain('ae733640')
+  files[`${ROOT}/tmp/handoff/012-x/PROGRESS.md`] = `${PENDING}Done: cola F5: f6c55162..3364eedb\n`
+  expect((await commit('[feature/012-x 55ea92b7] fix: z')).block).toBeUndefined()
+  expect((await commit('[feature/012-x 9999aaaa] fix: fuera')).block).toContain('9999aaaa')
+})
