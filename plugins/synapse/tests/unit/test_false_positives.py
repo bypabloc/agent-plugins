@@ -72,6 +72,11 @@ DANGEROUS = [
     pytest.param("bash -c 'cd {P} && grep -n -i x a.txt; echo ---; rg -n -i x --glob '\\''!**/.git/**'\\'' -g '\\''!tmp/**'\\'' . | head -8'",
                  "pass", id="git_dir_glob_en_bash_c"),
     pytest.param("bash -c 'cd {P} && rm -rf .git/worktrees/x'", "ask", id="git_dir_borrado_en_bash_c_real"),
+    # El texto de un PR o de un commit que menciona .git/ no es una ruta (sesión real, 2026-12-11)
+    pytest.param("cd {P} && gh pr create --base dev --title 'x' --body 'rg --glob !**/.git/** ya no pregunta'", "pass",
+                 id="git_dir_texto_de_pr"),
+    pytest.param("cd {P} && git commit -m 'excluye **/.git/** del glob'", "pass", id="git_dir_texto_de_commit"),
+    pytest.param("cd {P} && git commit -m 'x' && rm -rf .git/hooks", "ask", id="git_dir_tras_commit_real"),
     # Otro agente en solo lectura o modo plan (structure.agent_wrapper)
     pytest.param("codex exec --ephemeral -s read-only 'Lista las herramientas'", "pass", id="codex_solo_lectura"),
     pytest.param("codex exec --sandbox=read-only 'Lista las herramientas'", "pass", id="codex_sandbox_igual"),
