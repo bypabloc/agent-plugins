@@ -468,13 +468,15 @@ test('una sesión sin vínculo que escribe un PROGRESS.md recibe cómo vinculars
 })
 
 test('el vínculo de un PROGRESS.md escrito fuera del repo del cwd se busca en el repo del archivo', async ($, on) => {
-  const path = '/otro/tmp/handoff/vigilancia/PROGRESS.md'
+  // Another checkout beside ROOT: `world` maps it the same way on Windows and on Linux.
+  const other = `${ROOT}-otro`
+  const path = `${other}/tmp/handoff/vigilancia/PROGRESS.md`
   const files: Record<string, string> = { [path]: 'Status: in-progress\nPhase: implementation\nNext step: corte' }
   world(on, files)
   const write = () => $.classic.PostToolUse({ tool_name: 'Write', tool_input: { file_path: path }, tool_response: {},
     tool_use_id: 't1', session_id: SESSION }) // fmt: skip
-  expect((await write()).block).toContain(`/otro/tmp/handoff/.sessions/${SESSION}`)
-  files[`/otro/tmp/handoff/.sessions/${SESSION}`] = 'vigilancia'
+  expect((await write()).block).toContain(`${other}/tmp/handoff/.sessions/${SESSION}`)
+  files[`${other}/tmp/handoff/.sessions/${SESSION}`] = 'vigilancia'
   expect((await write()).block).toBeUndefined()
 })
 
