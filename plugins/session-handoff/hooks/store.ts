@@ -36,6 +36,15 @@ export async function placeOf(io: Io, cwd: string): Promise<Place> {
 
 export const handoffDir = (store: string): string => `${store}/tmp/handoff`
 
+/**
+ * The checkout a written PROGRESS.md belongs to: the agent may write the handoff of a project other than its cwd's,
+ * and the link that counts is the one in that project's tmp/handoff/.sessions/.
+ */
+export const placeOfProgress = (path: string, place: Place): Place => {
+  const store = /^(.*)\/tmp\/handoff\/[^/]+\/PROGRESS\.md$/.exec(path)?.[1]
+  return store === undefined || store === place.store ? place : { root: store, store, branch: '' }
+}
+
 /** The config files of the monorepo plugins in the project: the versioned one and the local, unversioned one. */
 export const PROJECT_CONFIG_FILE = '.agent-plugins.json'
 export const LOCAL_CONFIG_FILE = '.agent-plugins.local.json'

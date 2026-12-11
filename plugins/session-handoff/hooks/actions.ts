@@ -10,7 +10,7 @@ import {
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
-  activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, progressOf,
+  activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf,
   specOf, takenOverBy, unnoted,
 } from './store' // fmt: skip
 import { type Host, TERMS } from './terms'
@@ -153,10 +153,13 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
   }
   const progress = c.event.paths.map(p => p.replace(/\\/g, '/')).find(p => PROGRESS_PATH.test(p))
   if (!progress) return null
-  const max = (await configOf(c.io, h.place.root)).progressMaxLines
+  const path = absolute(progress, c.cwd)
+  const place = placeOfProgress(path, h.place)
+  const max = (await configOf(c.io, place.root)).progressMaxLines
   const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? ''
-  const unbound = work ? null : unboundWriteText(name, handoffDir(h.place.store), c.session, writeTools(c.host))
-  return joined(unbound, progressNotes((await c.io.read(absolute(progress, c.cwd))) ?? '', max))
+  const linked = place === h.place ? work : await currentWork(c.io, place, c.session)
+  const unbound = linked ? null : unboundWriteText(name, handoffDir(place.store), c.session, writeTools(c.host))
+  return joined(unbound, progressNotes((await c.io.read(path)) ?? '', max))
 }
 
 const absolute = (p: string, cwd: string): string => (/^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, '/')}/${p}`)
