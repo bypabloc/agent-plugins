@@ -441,6 +441,10 @@ def _program_arg_index(tokens: list[str], subcmd: str) -> int | None:
     return next((i for i in range(start + 1, len(tokens)) if not tokens[i].startswith("-")), None)
 
 
+SHELLS = {"bash", "sh", "zsh", "dash"}
+SHELL_C_FLAGS = {"-c", "-lc", "-ic"}
+
+
 def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None) -> list[str]:
     """Argumentos del sub-comando que apuntan a una carpeta .git (también vía variables: d=.git; rm -rf $d)."""
     try:
@@ -451,7 +455,10 @@ def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None) -> list[str
     refs: list[str] = []
     prev = ""
     for i, tok in enumerate(tokens):
-        if i != program and prev not in PATTERN_FLAGS and not tok.startswith("-"):
+        # bash -c '<script>': se mira cada sub-comando del script, no el texto entero (un --glob '!.git' no toca .git)
+        if prev in SHELL_C_FLAGS and any(os.path.basename(t) in SHELLS for t in tokens[:i - 1]):
+            refs += [r for sc in extract_bash_tokens(tok) for r in git_dir_refs(sc, variables, cwd)]
+        elif i != program and prev not in PATTERN_FLAGS and not tok.startswith("-"):
             values = expand_word(tok, variables, cwd) if "$" in tok else [tok]
             if any(touches_git_dir(v) for v in values or []):
                 refs.append(tok)
