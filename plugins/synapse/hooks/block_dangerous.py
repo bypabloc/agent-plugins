@@ -441,6 +441,9 @@ def _program_arg_index(tokens: list[str], subcmd: str) -> int | None:
     return next((i for i in range(start + 1, len(tokens)) if not tokens[i].startswith("-")), None)
 
 
+# Flags cuyo valor es texto libre (título, cuerpo, mensaje), no una ruta: gh pr create --body '…', git commit -m '…'
+MESSAGE_CMDS = {"git", "gh", "glab"}
+MESSAGE_FLAGS = {"-m", "--message", "-t", "--title", "-b", "--body", "--notes", "--subject"}
 SHELLS = {"bash", "sh", "zsh", "dash"}
 SHELL_C_FLAGS = {"-c", "-lc", "-ic"}
 
@@ -458,7 +461,8 @@ def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None) -> list[str
         # bash -c '<script>': se mira cada sub-comando del script, no el texto entero (un --glob '!.git' no toca .git)
         if prev in SHELL_C_FLAGS and any(os.path.basename(t) in SHELLS for t in tokens[:i - 1]):
             refs += [r for sc in extract_bash_tokens(tok) for r in git_dir_refs(sc, variables, cwd)]
-        elif i != program and prev not in PATTERN_FLAGS and not tok.startswith("-"):
+        elif i != program and prev not in PATTERN_FLAGS and not tok.startswith("-") \
+                and not (prev in MESSAGE_FLAGS and tokens[0] in MESSAGE_CMDS):
             values = expand_word(tok, variables, cwd) if "$" in tok else [tok]
             if any(touches_git_dir(v) for v in values or []):
                 refs.append(tok)
