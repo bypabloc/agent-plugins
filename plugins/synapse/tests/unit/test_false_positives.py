@@ -68,6 +68,10 @@ DANGEROUS = [
     pytest.param("Get-Location; Get-Item .git -Force | Format-List FullName,Attributes; Get-Content .git; git status --short",
                  "pass", id="git_dir_powershell_lectura"),
     pytest.param("rm -rf .git/worktrees/x", "ask", id="git_dir_borrado_real"),
+    # Un .git que solo aparece en un patrón de exclusión dentro de bash -c '...' (sesión real, 2026-12-11)
+    pytest.param("bash -c 'cd {P} && grep -n -i x a.txt; echo ---; rg -n -i x --glob '\\''!**/.git/**'\\'' -g '\\''!tmp/**'\\'' . | head -8'",
+                 "pass", id="git_dir_glob_en_bash_c"),
+    pytest.param("bash -c 'cd {P} && rm -rf .git/worktrees/x'", "ask", id="git_dir_borrado_en_bash_c_real"),
     # Otro agente en solo lectura o modo plan (structure.agent_wrapper)
     pytest.param("codex exec --ephemeral -s read-only 'Lista las herramientas'", "pass", id="codex_solo_lectura"),
     pytest.param("codex exec --sandbox=read-only 'Lista las herramientas'", "pass", id="codex_sandbox_igual"),
