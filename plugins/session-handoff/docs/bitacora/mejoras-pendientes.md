@@ -12,3 +12,8 @@ todavía. Al implementarla, muévela a su archivo de [versiones/](versiones/).
 | `antigravity statusline` | Opcional en el spec 001 (T-92). | Igual que la anterior. |
 | Statusline vía MCP de Codex (`tui_extensions_statusline`) | Opcional en el spec 001 (T-93); experimental en Codex. | La API de Codex no es estable. |
 | Avisar cuando un hook propio del proyecto duplica al plugin | klinikae (Codex, WSL, 2026-11-21): `~/.codex/hooks.json` corría un `session_handoff.py` propio además del plugin; cada compactación inyectaba unos 14.600 caracteres más 3.500. | Hoy lo detecta `scripts/vigilancia.py` (eventos sin `v`); el plugin podría verlo en `SessionStart` leyendo los hooks del host. |
+
+- **(2026-12-10) Tests del log de eventos con Claude Code 2.1.345.** En local, 5 tests de `register.test.ts` que
+  esperan líneas en `tmp/handoff/.log/events.jsonl` (stop.release, handed-off, cap, stop.recheck, limit.warn) fallan
+  también en `dev`; la CI, con la versión fijada, pasa. En sesiones reales el log se escribe. Revisar qué cambió en
+  `claude-code/testing` antes de subir la versión probada.

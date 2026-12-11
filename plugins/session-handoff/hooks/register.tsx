@@ -8,7 +8,7 @@ import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pa
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
-import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, unnoted,
+import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, unnoted,
   progressOf, specOf, statusOf, takenOverBy } from './store' // fmt: skip
 import { keepTail, slim } from './tail'
 
@@ -269,7 +269,8 @@ async function afterTool<R extends { block?: string }>(
   await pending($, e.session_id)
   const text = await $.fs.read(path).then(t => t as string, () => '')
   const long = tooLong(progressFields(text))
-  const { io, place } = await here($)
+  const { io, place: cwdPlace } = await here($)
+  const place = placeOfProgress(path, cwdPlace)
   const size = sizeText(text, (await configOf(io, place.root)).progressMaxLines)
   const work = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(path)?.[1] ?? ''
   const unbound = (await currentWork(io, place, e.session_id)) ? null : unboundWriteText(work, handoffDir(place.store), e.session_id, 'Write')
