@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.6";
+var VERSION = "0.7.7";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -459,6 +459,10 @@ async function placeOf(io, cwd) {
   return { root, store, branch: await io.git(root, ["branch", "--show-current"]) };
 }
 var handoffDir = (store) => `${store}/tmp/handoff`;
+var placeOfProgress = (path, place) => {
+  const store = /^(.*)\/tmp\/handoff\/[^/]+\/PROGRESS\.md$/.exec(path)?.[1];
+  return store === undefined || store === place.store ? place : { root: store, store, branch: "" };
+};
 var PROJECT_CONFIG_FILE = ".agent-plugins.json";
 var LOCAL_CONFIG_FILE = ".agent-plugins.local.json";
 var SECTION = "session-handoff";
@@ -745,10 +749,13 @@ async function afterTool(c, h) {
   const progress = c.event.paths.map((p) => p.replace(/\\/g, "/")).find((p) => PROGRESS_PATH.test(p));
   if (!progress)
     return null;
-  const max = (await configOf(c.io, h.place.root)).progressMaxLines;
+  const path = absolute(progress, c.cwd);
+  const place = placeOfProgress(path, h.place);
+  const max = (await configOf(c.io, place.root)).progressMaxLines;
   const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? "";
-  const unbound = work ? null : unboundWriteText(name, handoffDir(h.place.store), c.session, writeTools(c.host));
-  return joined(unbound, progressNotes(await c.io.read(absolute(progress, c.cwd)) ?? "", max));
+  const linked = place === h.place ? work : await currentWork(c.io, place, c.session);
+  const unbound = linked ? null : unboundWriteText(name, handoffDir(place.store), c.session, writeTools(c.host));
+  return joined(unbound, progressNotes(await c.io.read(path) ?? "", max));
 }
 var absolute = (p, cwd) => /^([A-Za-z]:)?\//.test(p) ? p : `${cwd.replace(/\\/g, "/")}/${p}`;
 function progressNotes(text, max) {

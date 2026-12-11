@@ -160,6 +160,15 @@ describe('commits, prompt and PROGRESS.md', () => {
     expect(text).toContain('Current')
   })
 
+  test('a PROGRESS.md written outside the cwd checkout is checked against its own link', async () => {
+    const path = '/otro/tmp/handoff/vigilancia/PROGRESS.md'
+    const files: Record<string, string> = { [path]: PENDING }
+    const write = () => actions.postTool({ ...ctx(memoryIo(files)), event: { tool: 'write', paths: [path] } })
+    expect(await write()).toContain(`/otro/tmp/handoff/.sessions/${SESSION}`)
+    files[`/otro/tmp/handoff/.sessions/${SESSION}`] = 'vigilancia\n'
+    expect(await write()).toBeNull()
+  })
+
   test('patch paths', () => {
     expect(patchPaths('*** Begin Patch\n*** Add File: a.md\n+x\n*** Update File: b.md\n*** Move to: c.md\n*** End Patch'))
       .toEqual(['a.md', 'b.md', 'c.md'])
