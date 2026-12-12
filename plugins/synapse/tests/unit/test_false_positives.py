@@ -72,6 +72,9 @@ DANGEROUS = [
     pytest.param("bash -c 'cd {P} && grep -n -i x a.txt; echo ---; rg -n -i x --glob '\\''!**/.git/**'\\'' -g '\\''!tmp/**'\\'' . | head -8'",
                  "pass", id="git_dir_glob_en_bash_c"),
     pytest.param("bash -c 'cd {P} && rm -rf .git/worktrees/x'", "ask", id="git_dir_borrado_en_bash_c_real"),
+    # Leer .git dentro de sh -c tampoco pregunta (regresión de 1.11.2, sesión real 2026-12-11)
+    pytest.param("sh -c 'ls -la {P} 2>&1 | head -40; echo \"--- .git?\" && ls -la {P}/.git 2>&1 | head -2'", "pass",
+                 id="git_dir_lectura_en_sh_c"),
     # El texto de un PR o de un commit que menciona .git/ no es una ruta (sesión real, 2026-12-11)
     pytest.param("cd {P} && gh pr create --base dev --title 'x' --body 'rg --glob !**/.git/** ya no pregunta'", "pass",
                  id="git_dir_texto_de_pr"),
