@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.7'
+export const VERSION = '0.7.8'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -243,10 +243,12 @@ export type Bound = {
   files: Partial<Record<(typeof FILES)[number], string>>
 }
 
-const excerpt = (text: string, name: string): string =>
-  text.length <= EXCERPT_MAX
-    ? text.trim()
-    : `${text.slice(0, EXCERPT_MAX).trim()}\n… (recortado: ${text.length - EXCERPT_MAX} caracteres más; lee ${name} completo)`
+// PROGRESS.md keeps its top (the status lines); DECISIONS.md and NOTES.md grow at the end, so they keep their newest part.
+const excerpt = (text: string, name: string): string => {
+  if (text.length <= EXCERPT_MAX) return text.trim()
+  const cut = `… (recortado: ${text.length - EXCERPT_MAX} caracteres ${name === 'PROGRESS.md' ? 'más' : 'anteriores'}; lee ${name} completo)`
+  return name === 'PROGRESS.md' ? `${text.slice(0, EXCERPT_MAX).trim()}\n${cut}` : `${cut}\n${text.slice(-EXCERPT_MAX).trim()}`
+}
 
 /** The message injected for a session with bound work, by its source event, status and phase. */
 export function boundMessage(b: Bound, c: Config, writeTools?: string): string {

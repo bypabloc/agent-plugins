@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.7";
+var VERSION = "0.7.8";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -253,8 +253,14 @@ var SOURCE_TEXT = {
   clear: "Contexto limpio: relee las instrucciones del proyecto y la spec antes de seguir.",
   fork: "Sesión bifurcada: comparte este handoff con la original; coordina antes de escribirlo."
 };
-var excerpt = (text, name) => text.length <= EXCERPT_MAX ? text.trim() : `${text.slice(0, EXCERPT_MAX).trim()}
-… (recortado: ${text.length - EXCERPT_MAX} caracteres más; lee ${name} completo)`;
+var excerpt = (text, name) => {
+  if (text.length <= EXCERPT_MAX)
+    return text.trim();
+  const cut = `… (recortado: ${text.length - EXCERPT_MAX} caracteres ${name === "PROGRESS.md" ? "más" : "anteriores"}; lee ${name} completo)`;
+  return name === "PROGRESS.md" ? `${text.slice(0, EXCERPT_MAX).trim()}
+${cut}` : `${cut}
+${text.slice(-EXCERPT_MAX).trim()}`;
+};
 function boundMessage(b, c, writeTools) {
   const fields = progressFields(b.files["PROGRESS.md"] ?? "");
   const lines = [
