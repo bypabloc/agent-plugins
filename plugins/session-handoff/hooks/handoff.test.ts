@@ -145,6 +145,23 @@ test('the bound message carries the files, the project context and the spec', ()
   expect(text).toContain('Fase implementation')
 })
 
+test('a long DECISIONS.md or NOTES.md keeps its newest end; PROGRESS.md keeps its top', () => {
+  // Seen 2026-12-12: a 14k DECISIONS.md written oldest first lost D-23..D-27 (the current spec's) after a compaction.
+  const decisions = `# Decisiones\n${Array.from({ length: 80 }, (_, i) => `- **D-${i + 1}.** ${'x'.repeat(100)}`).join('\n')}\n`
+  const progress = `${PENDING}${'- detalle\n'.repeat(900)}`
+  const text = boundMessage(
+    { work: 'w', folder: '/r/tmp/handoff/w', branch: 'b', source: 'compact', spec: null,
+      files: { 'PROGRESS.md': progress, 'DECISIONS.md': decisions, 'NOTES.md': decisions } }, // fmt: skip
+    defaults,
+  )
+  const part = (name: string) => text.split(`--- ${name} ---\n`)[1]!.split('\n--- ')[0]!
+  expect(part('DECISIONS.md')).toContain('D-80.')
+  expect(part('DECISIONS.md')).not.toContain('D-1.')
+  expect(part('DECISIONS.md')).toContain('lee DECISIONS.md completo')
+  expect(part('NOTES.md')).toContain('D-80.')
+  expect(part('PROGRESS.md').startsWith('Status: in-progress')).toBe(true)
+})
+
 test('a done work only gets the closing, the project one if it sets it', () => {
   const b = { work: 'w', folder: '/r/tmp/handoff/w', branch: 'b', source: 'startup', spec: null,
     files: { 'PROGRESS.md': 'Status: done' } } // fmt: skip
