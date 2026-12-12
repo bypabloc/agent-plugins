@@ -448,7 +448,7 @@ SHELLS = {"bash", "sh", "zsh", "dash"}
 SHELL_C_FLAGS = {"-c", "-lc", "-ic"}
 
 
-def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None) -> list[str]:
+def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None, roots: tuple[str, ...] = ()) -> list[str]:
     """Argumentos del sub-comando que apuntan a una carpeta .git (también vía variables: d=.git; rm -rf $d)."""
     try:
         tokens = shlex.split(subcmd, posix=True)
@@ -460,7 +460,8 @@ def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None) -> list[str
     for i, tok in enumerate(tokens):
         # bash -c '<script>': se mira cada sub-comando del script, no el texto entero (un --glob '!.git' no toca .git)
         if prev in SHELL_C_FLAGS and any(os.path.basename(t) in SHELLS for t in tokens[:i - 1]):
-            refs += [r for sc in extract_bash_tokens(tok) for r in git_dir_refs(sc, variables, cwd)]
+            refs += [r for sc in extract_bash_tokens(tok) if not is_read_only(sc, cwd, roots)
+                     for r in git_dir_refs(sc, variables, cwd, roots)]
         elif i != program and prev not in PATTERN_FLAGS and not tok.startswith("-") \
                 and not (prev in MESSAGE_FLAGS and tokens[0] in MESSAGE_CMDS):
             values = expand_word(tok, variables, cwd) if "$" in tok else [tok]
@@ -1255,7 +1256,7 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
         cmd, paths = parse_command_targets(sc)
         # Leer .git (cat .git, ls .git/worktrees, test -f .git/MERGE_HEAD) no cambia el historial
         if not is_read_only(sc, eff_cwd or cwd, roots):
-            git_refs += git_dir_refs(sc, variables, eff_cwd)
+            git_refs += git_dir_refs(sc, variables, eff_cwd, roots)
         if cmd == "cd":
             if sc.split()[1:2] == ["-"]:  # vuelve al directorio anterior (OLDPWD); desconocido al inicio
                 eff_cwd, prev_cwd = prev_cwd, eff_cwd
