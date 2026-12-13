@@ -30,6 +30,7 @@ WINDOWS_POSIX_ONLY = (
     "tests/unit/test_hosts.py::test_equivalence",
     "tests/unit/test_deterministic_gate.py::test_recoverable",
     "tests/unit/test_attribution.py::test_log_viewer",
+    "tests/unit/test_scratchpad_delete.py",
 )
 
 

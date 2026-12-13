@@ -1158,6 +1158,11 @@ def _unrecoverable_path(path: str) -> str | None:
     return None
 
 
+# Algo dentro del scratchpad de una sesión (/tmp/claude-*/s/<id>/scratchpad/<algo>): copias efímeras de esa sesión, aunque
+# traigan su propio .git (pruebas de mutación, 2026-12-13). El scratchpad entero o la carpeta de sesiones siguen protegidos.
+SESSION_SCRATCH_RE = re.compile(r"^/tmp/claude-[^/]+/s/[^/]+/scratchpad/[^/]+")
+
+
 def _unrecoverable_in(path: str) -> str | None:
     """Motivo si borrar la ruta, o algo que contiene, no tiene vuelta atras. Recorre directorios con tope."""
     reason = _unrecoverable_path(path)
@@ -1315,7 +1320,9 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                 )
                 # Lo que no tiene vuelta atras (.git, hooks, reglas, handoff, credenciales) jamas se aprueba en silencio
                 concrete = _concrete_paths(candidates or [])
-                if not concrete or through_link or any(_unrecoverable_in(os.path.realpath(c)) for c in concrete):
+                if not concrete or through_link or any(
+                    not SESSION_SCRATCH_RE.match(os.path.realpath(c)) and _unrecoverable_in(os.path.realpath(c)) for c in concrete
+                ):
                     protected_targets.append(p)
                 wt_paths += concrete
                 all_targets_disposable = all_targets_disposable and disposable
