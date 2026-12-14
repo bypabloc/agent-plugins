@@ -162,6 +162,15 @@ test('a long DECISIONS.md or NOTES.md keeps its newest end; PROGRESS.md keeps it
   expect(part('PROGRESS.md').startsWith('Status: in-progress')).toBe(true)
 })
 
+test('a next step that ends in a period is not followed by a second one', () => {
+  // Seen 2026-12-14: «…luego PR a dev.. Los avisos de tokens…»
+  const p = 'Status: in-progress\nPhase: implementation\nNext step: luego PR a dev.\n'
+  const d = stopDecision(p, null, 'w', defaults)
+  expect('block' in d && d.block).toContain('luego PR a dev. Los avisos')
+  const r = stopDecision('Status: in-progress\nPhase: external-wait (ci)\nNext step: ver la CI.\n', { text: 'x', blocks: 0, waits: 0 }, 'w', defaults)
+  expect(JSON.stringify(r)).not.toContain('..')
+})
+
 test('a done work only gets the closing, the project one if it sets it', () => {
   const b = { work: 'w', folder: '/r/tmp/handoff/w', branch: 'b', source: 'startup', spec: null,
     files: { 'PROGRESS.md': 'Status: done' } } // fmt: skip
