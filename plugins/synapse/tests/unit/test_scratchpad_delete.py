@@ -41,6 +41,15 @@ def test_copia_con_git_dentro_del_scratchpad_se_borra_sin_preguntar(scratch) -> 
     assert decide(f"cd '{SCRATCH}' && rm -rf mut44", scratch) == "allow"
 
 
+def test_el_git_de_una_copia_del_scratchpad_se_borra_sin_preguntar(scratch) -> None:
+    # Visto el 2026-12-13: `rm -rf '<scratchpad>/mut-44'/.git` pedía confirmación por structure.git_dir.
+    assert decide(f"rm -rf '{SCRATCH}/mut44'/.git", scratch) == "allow"
+
+
+def test_el_git_del_proyecto_sigue_preguntando(scratch) -> None:
+    assert decide("rm -rf .git/hooks", scratch) == "ask"
+
+
 def test_el_scratchpad_entero_o_la_carpeta_de_sesiones_sigue_preguntando(scratch) -> None:
     assert decide(f"rm -rf '{SCRATCH}'", scratch) == "ask"
     assert decide(f"rm -rf '{BASE}/s'", scratch) == "ask"

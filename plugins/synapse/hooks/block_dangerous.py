@@ -465,7 +465,9 @@ def git_dir_refs(subcmd: str, variables: ShellVars, cwd: str | None, roots: tupl
         elif i != program and prev not in PATTERN_FLAGS and not tok.startswith("-") \
                 and not (prev in MESSAGE_FLAGS and tokens[0] in MESSAGE_CMDS):
             values = expand_word(tok, variables, cwd) if "$" in tok else [tok]
-            if any(touches_git_dir(v) for v in values or []):
+            # El .git de una copia dentro del scratchpad de la sesión no es la historia del proyecto (2026-12-13)
+            if any(touches_git_dir(v) and not SESSION_SCRATCH_RE.match(os.path.realpath(os.path.join(cwd or "", v)))
+                   for v in values or []):
                 refs.append(tok)
         prev = tok
     return refs
