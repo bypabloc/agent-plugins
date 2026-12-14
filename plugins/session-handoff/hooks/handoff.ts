@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.9'
+export const VERSION = '0.7.10'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -431,6 +431,10 @@ export function stopDecision(
   now: number = Date.now(),
 ): { release: string; waits?: number } | { block: string; blocks: number; waits?: number } {
   const fields = progressFields(progress)
+  // The user stopped the run but wants Status in-progress kept for the next session: `Current: … user-stop …`.
+  if (fields.status === 'in-progress' && 'user-stop' in c.blockReasons && /\buser-stop\b/i.test(fields.current ?? '')) {
+    return { release: 'user-stop' }
+  }
   const decide = fields.status === 'blocked' && !blockedForUser(fields, c)
   if (!decide) {
     if (fields.status === 'done' || fields.status === 'blocked') return { release: fields.status }

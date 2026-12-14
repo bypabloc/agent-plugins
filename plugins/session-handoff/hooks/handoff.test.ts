@@ -171,6 +171,15 @@ test('a next step that ends in a period is not followed by a second one', () => 
   expect(JSON.stringify(r)).not.toContain('..')
 })
 
+test('a stop the user asked for, named user-stop in Current, lets the turn end', () => {
+  // Seen 2026-12-14: the user stopped the run and asked to keep Status in-progress; Stop pushed it on 6 times.
+  const p = 'Status: in-progress\nPhase: verification\nCurrent: parado por user-stop (pedido del usuario)\nNext step: push\n'
+  expect(stopDecision(p, null, 'w', defaults)).toEqual({ release: 'user-stop' })
+  const other = parseConfig('{"blockReasons": {"cost": "dinero"}}')
+  expect('block' in stopDecision(p, null, 'w', other)).toBe(true)
+  expect('block' in stopDecision(p.replace('user-stop', 'el usuario'), null, 'w', defaults)).toBe(true)
+})
+
 test('a done work only gets the closing, the project one if it sets it', () => {
   const b = { work: 'w', folder: '/r/tmp/handoff/w', branch: 'b', source: 'startup', spec: null,
     files: { 'PROGRESS.md': 'Status: done' } } // fmt: skip
