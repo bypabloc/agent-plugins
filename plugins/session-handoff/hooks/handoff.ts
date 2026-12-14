@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.8'
+export const VERSION = '0.7.9'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -419,6 +419,9 @@ export function aroundText(work: string, note: string): string {
   )
 }
 
+/** The Next step as the texts quote it: cut to 160 and without its own final period, since the text adds one. */
+const stepOf = (fields: { next_step?: string }): string => (fields.next_step ?? '').slice(0, 160).replace(/[.\s]+$/, '')
+
 /** What the Stop hook decides, given PROGRESS.md and how many times it already blocked on that same text. */
 export function stopDecision(
   progress: string,
@@ -438,13 +441,13 @@ export function stopDecision(
       const note = fields.phase_note ?? ''
       if (waits === 1 && USER_WAIT.test(note)) return { block: aroundText(work, note), blocks: 0, waits }
       if (waits < MAX_WAITS) return { release: 'external-wait', waits }
-      return { block: recheckText(work, (fields.next_step ?? '').slice(0, 160)), blocks: 0, waits: 0 }
+      return { block: recheckText(work, stepOf(fields)), blocks: 0, waits: 0 }
     }
   }
   const quick = previous?.at !== undefined && previous.blocks > 0 && now - previous.at < QUICK_STOP_MS
   const blocks = previous && (previous.text === progress || quick) ? previous.blocks + 1 : 1
   if (blocks > MAX_BLOCKS) return { release: 'cap' }
-  const step = (fields.next_step ?? '').slice(0, 160)
+  const step = stepOf(fields)
   const tail = `(Parada ${blocks} de ${MAX_BLOCKS} sin cambios en PROGRESS.md.)`
   const texts = [
     `[session-handoff] El trabajo ${work} no terminó. Sigue ahora con el siguiente paso: ${step}. Los avisos de ` +
