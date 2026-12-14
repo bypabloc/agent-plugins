@@ -72,6 +72,11 @@ DANGEROUS = [
     pytest.param("bash -c 'cd {P} && grep -n -i x a.txt; echo ---; rg -n -i x --glob '\\''!**/.git/**'\\'' -g '\\''!tmp/**'\\'' . | head -8'",
                  "pass", id="git_dir_glob_en_bash_c"),
     pytest.param("bash -c 'cd {P} && rm -rf .git/worktrees/x'", "ask", id="git_dir_borrado_en_bash_c_real"),
+    # Un grep dentro de bash -c que busca el texto writeFile no escribe nada (structure.bash_write, 2026-12-13)
+    pytest.param("cd {P} && bash -c 'grep -n \"withFile\\|writeFile\" a.ts | head; echo ===; grep -rn x b.ts | head -8'",
+                 "pass", id="bash_c_grep_writefile"),
+    pytest.param("bash -c 'echo hola > src/app.txt'", "block", id="bash_c_echo_redirigido_real"),
+    pytest.param("python3 -c \"open('x.txt', 'w').write('y')\"", "block", id="python_c_escribe_real"),
     # Leer .git dentro de sh -c tampoco pregunta (regresión de 1.11.2, sesión real 2026-12-11)
     pytest.param("sh -c 'ls -la {P} 2>&1 | head -40; echo \"--- .git?\" && ls -la {P}/.git 2>&1 | head -2'", "pass",
                  id="git_dir_lectura_en_sh_c"),
