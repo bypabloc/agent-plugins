@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.8";
+var VERSION = "0.7.9";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -350,6 +350,7 @@ var USER_WAIT = /usuari|\buser\b|decisi|decid|aprob|aprueb|confirm|bloquead|\bbl
 function aroundText(work, note) {
   return `[session-handoff] ${work} quedó en external-wait por «${note.slice(0, 120)}». external-wait es para algo que ` + "llega solo (un check, un merge, una tarea en segundo plano), no para una decisión del usuario ni un bloqueo. " + "Antes de parar, busca otra vía que no lo necesite (un worktree o un entorno aparte, otra spec del lote) y sigue. " + "Si no hay ninguna, pon `Status: blocked — <categoría>: <motivo>`. Si la espera es real, para de nuevo.";
 }
+var stepOf = (fields) => (fields.next_step ?? "").slice(0, 160).replace(/[.\s]+$/, "");
 function stopDecision(progress, previous, work, c, now = Date.now()) {
   const fields = progressFields(progress);
   const decide = fields.status === "blocked" && !blockedForUser(fields, c);
@@ -365,14 +366,14 @@ function stopDecision(progress, previous, work, c, now = Date.now()) {
         return { block: aroundText(work, note), blocks: 0, waits };
       if (waits < MAX_WAITS)
         return { release: "external-wait", waits };
-      return { block: recheckText(work, (fields.next_step ?? "").slice(0, 160)), blocks: 0, waits: 0 };
+      return { block: recheckText(work, stepOf(fields)), blocks: 0, waits: 0 };
     }
   }
   const quick = previous?.at !== undefined && previous.blocks > 0 && now - previous.at < QUICK_STOP_MS;
   const blocks = previous && (previous.text === progress || quick) ? previous.blocks + 1 : 1;
   if (blocks > MAX_BLOCKS)
     return { release: "cap" };
-  const step = (fields.next_step ?? "").slice(0, 160);
+  const step = stepOf(fields);
   const tail = `(Parada ${blocks} de ${MAX_BLOCKS} sin cambios en PROGRESS.md.)`;
   const texts = [
     `[session-handoff] El trabajo ${work} no terminó. Sigue ahora con el siguiente paso: ${step}. Los avisos de ` + "tokens no son un límite. Si lo que falta es esperar una tarea en segundo plano, un check o un aviso, pon " + `\`Phase: external-wait\` y para: su notificación te despierta. ${tail}`,
