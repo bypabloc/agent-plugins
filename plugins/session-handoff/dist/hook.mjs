@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.9";
+var VERSION = "0.7.10";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -353,6 +353,9 @@ function aroundText(work, note) {
 var stepOf = (fields) => (fields.next_step ?? "").slice(0, 160).replace(/[.\s]+$/, "");
 function stopDecision(progress, previous, work, c, now = Date.now()) {
   const fields = progressFields(progress);
+  if (fields.status === "in-progress" && "user-stop" in c.blockReasons && /\buser-stop\b/i.test(fields.current ?? "")) {
+    return { release: "user-stop" };
+  }
   const decide = fields.status === "blocked" && !blockedForUser(fields, c);
   if (!decide) {
     if (fields.status === "done" || fields.status === "blocked")
