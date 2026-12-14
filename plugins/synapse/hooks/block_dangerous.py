@@ -979,8 +979,8 @@ WRITE_TOOL_HINT = (
 EDIT_TOOL_HINT = "Usa la tool Edit de Claude Code (Read antes; replace_all para reemplazos repetidos)."
 
 
-def _inline_code(line: str) -> list[str]:
-    """Código pasado a intérpretes con -c / -e en una línea (python3 -c '...', node -e '...').
+def _inline_code(line: str) -> list[tuple[bool, str]]:
+    """(es shell, código) pasado a intérpretes con -c / -e en una línea (python3 -c '...', node -e '...', bash -c '...').
 
     Se analiza la línea completa: extract_bash_tokens corta en el ';' que vive dentro de las comillas.
     """
@@ -988,11 +988,24 @@ def _inline_code(line: str) -> list[str]:
         tokens = shlex.split(line)
     except ValueError:
         return []
-    return [
-        tokens[i + 1]
-        for i, tok in enumerate(tokens[:-1])
-        if tok in {"-c", "-e", "--eval"} and any(INTERPRETER_RE.match(os.path.basename(t)) for t in tokens[:i])
-    ]
+    out: list[tuple[bool, str]] = []
+    for i, tok in enumerate(tokens[:-1]):
+        interps = [os.path.basename(t) for t in tokens[:i] if INTERPRETER_RE.match(os.path.basename(t))]
+        if tok in {"-c", "-e", "--eval"} and interps:
+            out.append((interps[-1].rstrip("0123456789.") in SHELLS, tokens[i + 1]))
+    return out
+
+
+def _inline_write(line: str) -> str | None:
+    """Motivo si el código inline escribe: el de un shell se analiza como shell; el resto, por sus llamadas de escritura."""
+    for is_shell, code in _inline_code(line):
+        if is_shell:
+            reason = agent_authored_write(code)
+            if reason:
+                return reason
+        elif CODE_WRITE_RE.search(code):
+            return f"script inline (-c / -e) que escribe archivos. {EDIT_TOOL_HINT}"
+    return None
 
 
 SHELL_EXPANSION_RE = re.compile(r"\$(\?|\{[^}]*\}|\w+|\([^)]*\))")
@@ -1056,8 +1069,10 @@ def agent_authored_write(command: str) -> str | None:
             edited = write_targets(sc) if cmd in INPLACE_EDITORS else []
             if not _all_disposable(edited, variables):
                 return f"edición in-place con '{cmd}'. {EDIT_TOOL_HINT}"
-    if any(CODE_WRITE_RE.search(code) for line in kept for code in _inline_code(line)):
-        return f"script inline (-c / -e) que escribe archivos. {EDIT_TOOL_HINT}"
+    for line in kept:
+        reason = _inline_write(line)
+        if reason:
+            return reason
     if ECHO_TEE_RE.search(shell):
         return f"texto redactado enviado a 'tee'. {WRITE_TOOL_HINT}"
     for owner, body in bodies:
