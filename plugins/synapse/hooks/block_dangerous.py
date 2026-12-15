@@ -1037,9 +1037,11 @@ def _is_disposable_write(target: str) -> bool:
     return bool(TMP_SEGMENT_RE.search(target) or SCRATCHPAD_RE.match(target) or target.endswith(DISPOSABLE_WRITE_EXTS))
 
 
-def _all_disposable(targets: list[str], variables: ShellVars) -> bool:
+def _all_disposable(targets: list[str], variables: ShellVars, cwd: str | None = None) -> bool:
     for t in targets:
         values = expand_word(t, variables, None) if "$" in t else [t]
+        # Tras un cd a una ruta absoluta conocida, un destino relativo se juzga desde ahí (cd <scratchpad> && echo > x)
+        values = [os.path.normpath(os.path.join(cwd, v)) if cwd and not os.path.isabs(v) else v for v in values or []]
         if not values or not all(_is_disposable_write(v) for v in values):
             return False
     return bool(targets)
@@ -1055,15 +1057,20 @@ def agent_authored_write(command: str) -> str | None:
     kept, bodies = split_heredocs(command, keep_terminators=True)
     shell = "\n".join(kept)
     variables: ShellVars = {}
+    cwd: str | None = None
     for sc in extract_bash_tokens(shell):
         if track_variables(sc, variables, None):
             continue
         cmd, paths = parse_command_targets(sc)
+        if cmd == "cd":
+            dest = expand_word(paths[0], variables, None) if paths and "$" in paths[0] else paths[:1]
+            cwd = dest[0] if dest and len(dest) == 1 and os.path.isabs(dest[0]) else None
+            continue
         targets = [t for t in redirect_targets(sc) if not t.startswith(HARMLESS_DEVICES)]
-        if cmd in {"echo", "printf"} and targets and not _is_status_echo(paths, targets) and not _all_disposable(targets, variables):
+        if cmd in {"echo", "printf"} and targets and not _is_status_echo(paths, targets) and not _all_disposable(targets, variables, cwd):
             return f"'{cmd}' redirigido a {', '.join(targets)}. {WRITE_TOOL_HINT}"
         if "<<" in sc and (cmd in {"cat", "tee"} and (targets or (cmd == "tee" and paths))):
-            if not _all_disposable(targets or paths, variables):
+            if not _all_disposable(targets or paths, variables, cwd):
                 return f"heredoc escrito con '{cmd}' en {', '.join(targets or paths)}. {WRITE_TOOL_HINT}"
         if cmd in {"sed", "perl", "ruby", "awk", "gawk"} and INPLACE_FLAG_RE.search(sc):
             edited = write_targets(sc) if cmd in INPLACE_EDITORS else []
