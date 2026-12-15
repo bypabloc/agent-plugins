@@ -202,15 +202,62 @@ def is_docker_api_read(subcmd: str) -> bool:
     return bool(urls) and all(DOCKER_API_READ_RE.match(u) for u in urls)
 
 
+def _split_substitutions(text: str) -> tuple[str, list[str]]:
+    """El texto con cada $(...) de primer nivel vaciado, y el contenido de cada uno (anidados incluidos)."""
+    outer, inner, i = [], [], 0
+    while i < len(text):
+        if text.startswith("$(", i) and not text.startswith("$((", i):
+            depth, j = 1, i + 2
+            while j < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[j], 0)
+                j += 1
+            if depth:  # sin cierre: se mira entero, como antes
+                return text, []
+            inner.append(text[i + 2:j - 1])
+            outer.append("$()")
+            i = j
+        else:
+            outer.append(text[i])
+            i += 1
+    return "".join(outer), inner
+
+
 def ask_pattern_hit(command: str) -> str | None:
-    """Primer patrón de ASK_PATTERNS presente en algún sub-comando que no sea de búsqueda o listado."""
-    for sc in extract_bash_tokens(command):
+    """Primer patrón de ASK_PATTERNS presente en algún sub-comando que no sea de búsqueda o listado.
+
+    El script de `bash -c '…'` y el contenido de cada $(...) se miran como sub-comandos propios (2026-12-15):
+    un `ls /usr/bin/docker` y un GET al docker.sock no se juntan en un mismo patrón.
+    """
+    outer, inner = _split_substitutions(command)
+    for sub in inner:
+        hit = ask_pattern_hit(sub)
+        if hit:
+            return hit
+    for sc in extract_bash_tokens(outer):
         cmd, _ = parse_command_targets(sc)
         if cmd in ASK_EXEMPT_CMDS or is_docker_api_read(sc):
+            continue
+        script = _shell_c_script(sc)
+        if script is not None:
+            hit = ask_pattern_hit(script)
+            if hit:
+                return hit
             continue
         for pat in ASK_PATTERNS:
             if re.search(pat, sc):
                 return pat
+    return None
+
+
+def _shell_c_script(subcmd: str) -> str | None:
+    """El script de `bash|sh|zsh|dash -c '<script>'`, o None si el sub-comando no es eso."""
+    try:
+        tokens = shlex.split(subcmd, posix=True)
+    except ValueError:
+        return None
+    for i, tok in enumerate(tokens[:-1]):
+        if tok in SHELL_C_FLAGS and i >= 1 and os.path.basename(tokens[i - 1]) in SHELLS:
+            return tokens[i + 1]
     return None
 
 
