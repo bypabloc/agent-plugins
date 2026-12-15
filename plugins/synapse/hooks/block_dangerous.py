@@ -1158,6 +1158,33 @@ def _only_reads_approvals(command: str, cwd: str) -> bool:
 # configuracion de los agentes e IDE, el estado de session-handoff y las credenciales. Su borrado siempre pide confirmacion.
 GIT_META_NAMES = {".git", ".githooks", ".git-hooks", ".husky"}
 HANDOFF_STATE_RE = re.compile(r"(^|/)tmp/handoff(/|$)")
+# tmp/handoff/<trabajo>[/…] o tmp/handoff/.sessions/<sesión>: lo que el cierre de session-handoff pide borrar
+HANDOFF_ITEM_RE = re.compile(r"^(?P<root>.*/tmp/handoff)/(?:\.sessions/(?P<session>[^/]+)$|(?P<work>(?!\.)[^/]+)(?:/|$))")
+DONE_STATUS_RE = re.compile(r"^[\s>*\-]*\**Status\**\s*:\**\s*done\b", re.I | re.M)
+
+
+def _closed_handoff(norm: str) -> bool:
+    """True si la ruta es el handoff de un trabajo con Status: done, o un vínculo de sesión a un trabajo cerrado o
+    que ya no existe. Es el cierre que session-handoff pide: borrarlo no pierde estado en curso (2026-12-14)."""
+    m = HANDOFF_ITEM_RE.match(norm)
+    if not m:
+        return False
+    work = m.group("work")
+    if m.group("session"):
+        try:
+            with open(norm, encoding="utf-8") as fh:
+                work = fh.read().strip()
+        except OSError:
+            return False
+        if not work or "/" in work or work.startswith("."):
+            return False
+        if not os.path.isdir(os.path.join(m.group("root"), work)):
+            return True
+    try:
+        with open(os.path.join(m.group("root"), work, "PROGRESS.md"), encoding="utf-8") as fh:
+            return bool(DONE_STATUS_RE.search(fh.read()))
+    except OSError:
+        return False
 INSTRUCTION_FILE_NAMES = {"agents.md", "claude.md", "gemini.md", ".mcp.json"}
 # Dependencias y artefactos de build: regenerables, no se revisan archivo por archivo
 REGENERABLE_NAMES = set(BUILD_ARTIFACT_DIRS) | {"node_modules", ".venv"}
@@ -1171,7 +1198,7 @@ def _unrecoverable_path(path: str) -> str | None:
     parts = [p.lower() for p in norm.split("/") if p]
     if any(p in GIT_META_NAMES for p in parts):
         return "el repositorio git o sus hooks"
-    if HANDOFF_STATE_RE.search(norm.lower()):
+    if HANDOFF_STATE_RE.search(norm.lower()) and not _closed_handoff(norm):
         return "el estado de session-handoff"
     if parts and parts[-1] in INSTRUCTION_FILE_NAMES:
         return "las instrucciones del agente"
