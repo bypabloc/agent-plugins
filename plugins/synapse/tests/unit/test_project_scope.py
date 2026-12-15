@@ -109,6 +109,9 @@ CASES = [
     pytest.param("mkdir -p {repo}-worktrees/x && touch {repo}-worktrees/x/a", ".", ".", "pass", id="hermana_worktrees_escritura"),
     pytest.param("touch {repo}-worktrees/x/a", ".claude/worktrees/wt", ".claude/worktrees/wt", "pass", id="hermana_worktrees_desde_worktree"),
     pytest.param("touch {repo}-otros/a", ".", ".", "block", id="otra_hermana_sigue_fuera"),
+    # Traza real 2026-12-14: echo a una ruta relativa después de un cd al scratchpad de la sesión
+    pytest.param("cd /tmp/claude-1000/s/abc/scratchpad/exp && echo '{\"type\":\"module\"}' > package.json", ".", ".", "pass", id="echo_relativo_tras_cd_al_scratchpad"),
+    pytest.param("cd client && echo '{}' > package.json", ".", ".", "block", id="echo_relativo_tras_cd_al_proyecto"),
 ]
 
 
