@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { parseConfig, VERSION } from './handoff'
-import { activeWorks, boundOf, configOf, currentWork, type Io, logEvent, placeOf, specOf, statusOf } from './store'
+import { activeWorks, bindNamed, boundOf, configOf, currentWork, type Io, logEvent, placeOf, specOf, statusOf } from './store'
 
 /** An in-memory disk: paths to texts; a folder exists while some file is under it. */
 function disk(files: Record<string, string>, git: Record<string, string> = {}): Io & { files: typeof files } {
@@ -48,6 +48,26 @@ test('a session binds by its link, or else by the number of its branch', async (
   expect(await currentWork(io, place, '../s1')).toBeNull()
   expect(await activeWorks(io, place)).toEqual([['012-x', 'go'], ['other', 'later']])
   expect(await statusOf(io, place, 's1')).toEqual({ work: 'other', next_step: 'later' })
+})
+
+test('a prompt that names the folder of an open work binds the unbound session to it', async () => {
+  // Seen 2026-12-14: a new session resumed a paused work from the prompt, never bound it and compacted with no handoff.
+  const place = { root: 'D:/w/repo', store: 'D:/w/repo', branch: 'dev' }
+  const io = disk({
+    'D:/w/repo/tmp/handoff/lote-a/PROGRESS.md': 'Status: blocked — user-stop: pausa\nNext step: seguir',
+    'D:/w/repo/tmp/handoff/cerrado/PROGRESS.md': 'Status: done',
+    'D:/w/repo/tmp/handoff/lote-b/PROGRESS.md': 'Status: in-progress',
+  })
+  const link = 'D:/w/repo/tmp/handoff/.sessions/s1'
+  expect(await bindNamed(io, place, 's1', 'revisa tmp/handoff/cerrado/PROGRESS.md')).toBeNull()
+  expect(await bindNamed(io, place, 's1', 'compara tmp/handoff/lote-a/ con tmp/handoff/lote-b/')).toBeNull()
+  expect(await bindNamed(io, place, 's1', 'sigue con el lote a')).toBeNull()
+  expect(io.files[link]).toBeUndefined()
+  expect(await bindNamed(io, place, 's1', 'Continúa desde tmp/handoff/lote-a/PROGRESS.md')).toBe('lote-a')
+  expect(io.files[link]?.trim()).toBe('lote-a')
+  // Already bound: a prompt naming another work does not move the link
+  expect(await bindNamed(io, place, 's1', 'mira tmp/handoff/lote-b/PROGRESS.md')).toBeNull()
+  expect(io.files[link]?.trim()).toBe('lote-a')
 })
 
 test('the spec folder is found by number, also inside a batch', async () => {
