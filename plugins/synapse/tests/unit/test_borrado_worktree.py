@@ -50,6 +50,16 @@ def repos(monkeypatch):
     # Ignorados dentro del worktree: un handoff, un clip temporal y un .env
     (wt / "tmp" / "handoff" / "trabajo").mkdir(parents=True)
     (wt / "tmp" / "handoff" / "trabajo" / "PROGRESS.md").write_text("Status: in-progress\n")
+    # Un trabajo cerrado y los vínculos de sesión: el cierre de session-handoff pide borrarlos (2026-12-14)
+    for root in (wt, main):
+        (root / "tmp" / "handoff" / "cerrado").mkdir(parents=True)
+        (root / "tmp" / "handoff" / "cerrado" / "PROGRESS.md").write_text("Status: done\nPhase: closing\n")
+        (root / "tmp" / "handoff" / ".sessions").mkdir(parents=True)
+        (root / "tmp" / "handoff" / ".sessions" / "s-cerrado").write_text("cerrado\n")
+        (root / "tmp" / "handoff" / ".sessions" / "s-huerfano").write_text("ya-no-existe\n")
+        (root / "tmp" / "handoff" / ".sessions" / "s-activo").write_text("trabajo\n")
+    (main / "tmp" / "handoff" / "trabajo").mkdir(parents=True)
+    (main / "tmp" / "handoff" / "trabajo" / "PROGRESS.md").write_text("Status: in-progress\n")
     (wt / "tmp" / "media").mkdir(parents=True)
     (wt / "tmp" / "media" / "clip.mp4").write_text("v\n")
     (wt / ".env.local").write_text("X=1\n")
@@ -89,6 +99,13 @@ def decide(command: str, cwd) -> str:
         pytest.param("make build && rm -rf tests/e2e/generados-x", "wt", "ask", id="otro_subcomando_no_trivial"),
         pytest.param("rm -rf ../../outside", "wt", "block", id="fuera_del_proyecto"),
         pytest.param("rm -rf tests/e2e/generados-x && rm -rf tmp/handoff/trabajo", "wt", "ask", id="mezcla_con_handoff"),
+        pytest.param("rm -rf tmp/handoff/cerrado", "main", "allow", id="handoff_cerrado"),
+        pytest.param("rm -rf tmp/handoff/cerrado tmp/handoff/.sessions/s-cerrado", "main", "allow", id="handoff_cerrado_y_su_vinculo"),
+        pytest.param("rm -f tmp/handoff/.sessions/s-huerfano", "main", "allow", id="vinculo_a_trabajo_inexistente"),
+        pytest.param("rm -f tmp/handoff/.sessions/s-activo", "main", "ask", id="vinculo_a_trabajo_activo"),
+        pytest.param("rm -rf tmp/handoff/trabajo", "main", "ask", id="handoff_activo_en_principal"),
+        pytest.param("rm -rf tmp/handoff", "main", "ask", id="handoff_completo"),
+        pytest.param("rm -rf tmp/handoff/cerrado", "wt", "allow", id="handoff_cerrado_en_worktree"),
     ],
 )
 def test_borrado_en_worktree(repos, command: str, lugar: str, expected: str) -> None:
