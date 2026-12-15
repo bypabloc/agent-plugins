@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+import { askDeniedText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
-import { activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, unnoted,
+import { activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, unnoted,
   progressOf, specOf, statusOf, takenOverBy } from './store' // fmt: skip
 import { keepTail, slim } from './tail'
 
@@ -535,10 +535,15 @@ export const register: Register = on => {
   // An interruption (the user, a cron) must not make a commit's hash slip from PROGRESS.md.
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const result = await next(e)
+    // A prompt that names a work's folder binds the session to it: without the link the plugin is blind (2026-12-14).
+    const { io, place } = await here($)
+    const named = await bindNamed(io, place, e.session_id, e.prompt ?? '').catch(() => null)
+    if (named) await logEvent(io, place.store, { event: 'bind.prompt', session: e.session_id, work: named })
+    const bindText = named && boundByPromptText(named, handoffDir(place.store), e.session_id)
     const state = await pending($, e.session_id)
     const text = state && pendingText(state.work, state.missing)
     const note = await wrapNote($).catch(() => null)
-    const added = [text, note].filter((t): t is string => Boolean(t))
+    const added = [bindText, text, note].filter((t): t is string => Boolean(t))
     return added.length ? { ...result, additionalContext: [...(result.additionalContext ?? []), ...added] } : result
   })
 

@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.10'
+export const VERSION = '0.7.11'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -341,6 +341,15 @@ export function badStatusText(progress: string): string | null {
 
 /** Lines Stop decides on: a second one is ignored, so the agent believes a state the plugin never sees. */
 const SINGLE = ['Status', 'Phase', 'Next step'] as const
+
+/** The note for a session the plugin bound to the work its prompt names. */
+export function boundByPromptText(work: string, base: string, session: string): string {
+  return (
+    `[session-handoff] Vinculé esta sesión a ${work} (${base}/.sessions/${session}) porque el mensaje nombra su carpeta: ` +
+    'desde ahora hay aviso de commits sin anotar, Stop y reinyección del handoff al compactar. Si PROGRESS.md dice ' +
+    'blocked y lo retomas, pon Status: in-progress con el paso actual.'
+  )
+}
 
 /** A PROGRESS.md written by a session bound to no work: without the link the plugin is blind to it. */
 export function unboundWriteText(work: string, base: string, session: string, writeTools?: string): string {

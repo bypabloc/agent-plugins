@@ -4,13 +4,13 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, badPhaseText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+  askDeniedText, badPhaseText, badStatusText, boundByPromptText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
-  activeWorks, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf,
+  activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf,
   specOf, takenOverBy, unnoted,
 } from './store' // fmt: skip
 import { type Host, TERMS } from './terms'
@@ -122,12 +122,15 @@ async function limitNote(c: Ctx, h: Here): Promise<string | null> {
 const joined = (...texts: Array<string | null>): string | null => texts.filter(Boolean).join('\n') || null
 
 /** UserPromptSubmit: the hashes still missing, so an interruption does not lose them; in Codex, the usage limit. */
-export async function prompt(c: Ctx): Promise<string | null> {
+export async function prompt(c: Ctx & { prompt?: string }): Promise<string | null> {
   const h = await here(c)
   const note = await limitNote(c, h)
+  const named = await bindNamed(c.io, h.place, c.session, c.prompt ?? '')
+  if (named) await logEvent(c.io, h.place.store, { event: 'bind.prompt', host: c.host, session: c.session, work: named })
+  const bindText = named && boundByPromptText(named, handoffDir(h.place.store), c.session)
   const work = await currentWork(c.io, h.place, c.session)
-  if (!work) return note
-  return joined(pendingText(work, await missingCommits(c, h, work, [])), note)
+  if (!work) return joined(bindText, note)
+  return joined(bindText, pendingText(work, await missingCommits(c, h, work, [])), note)
 }
 
 export type PostTool = { tool: 'shell'; command: string; output: string } | { tool: 'write'; paths: string[] }
