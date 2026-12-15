@@ -27,7 +27,7 @@ export async function handle(host: SubprocessHost, event: HostEvent, raw: Raw, i
       return emit(host, event, await actions.sessionStart({ ...base, source }))
     }
     case 'prompt':
-      return emit(host, event, subagent ? null : await actions.prompt(base))
+      return emit(host, event, subagent ? null : await actions.prompt({ ...base, prompt: str(raw.prompt) }))
     case 'post-tool': {
       const tool = str(raw.tool_name)
       const input = (raw.tool_input ?? {}) as Raw

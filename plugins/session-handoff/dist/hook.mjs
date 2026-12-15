@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.10";
+var VERSION = "0.7.11";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -327,6 +327,9 @@ function badStatusText(progress) {
   return `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` + "(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.";
 }
 var SINGLE = ["Status", "Phase", "Next step"];
+function boundByPromptText(work, base, session) {
+  return `[session-handoff] Vinculé esta sesión a ${work} (${base}/.sessions/${session}) porque el mensaje nombra su carpeta: ` + "desde ahora hay aviso de commits sin anotar, Stop y reinyección del handoff al compactar. Si PROGRESS.md dice " + "blocked y lo retomas, pon Status: in-progress con el paso actual.";
+}
 function unboundWriteText(work, base, session, writeTools) {
   return `[session-handoff] Escribiste ${work}/PROGRESS.md, pero esta sesión no está vinculada a ningún trabajo: sin vínculo no ` + "hay aviso de commits sin anotar, ni Stop, ni reinyección del handoff al compactar. Si el trabajo es tuyo, escribe " + `${work} en ${base}/.sessions/${session}${writeTools ? ` con ${writeTools}` : ""}.`;
 }
@@ -504,6 +507,21 @@ async function currentWork(io, place, session) {
   }
   const number = SPEC_NUMBER.exec(place.branch)?.[1];
   return number && works.find((w) => w.startsWith(`${number}-`)) || null;
+}
+async function bindNamed(io, place, session, prompt) {
+  if (!SAFE.test(session) || await currentWork(io, place, session))
+    return null;
+  const base = handoffDir(place.store);
+  const works = await dirs(io, base);
+  const named = [...new Set([...prompt.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map((m) => m[1]))].filter((w) => works.includes(w));
+  if (named.length !== 1)
+    return null;
+  const work = named[0];
+  if (/^[\s>*-]*\**Status\**\s*:\**\s*done\b/im.test(await progressOf(io, place, work)))
+    return null;
+  await io.write(`${base}/.sessions/${session}`, `${work}
+`);
+  return work;
 }
 async function takenOverBy(io, place, session, work) {
   const dir = `${handoffDir(place.store)}/.sessions`;
@@ -732,10 +750,14 @@ var joined = (...texts) => texts.filter(Boolean).join(`
 async function prompt(c) {
   const h = await here(c);
   const note = await limitNote(c, h);
+  const named = await bindNamed(c.io, h.place, c.session, c.prompt ?? "");
+  if (named)
+    await logEvent(c.io, h.place.store, { event: "bind.prompt", host: c.host, session: c.session, work: named });
+  const bindText = named && boundByPromptText(named, handoffDir(h.place.store), c.session);
   const work = await currentWork(c.io, h.place, c.session);
   if (!work)
-    return note;
-  return joined(pendingText(work, await missingCommits(c, h, work, [])), note);
+    return joined(bindText, note);
+  return joined(bindText, pendingText(work, await missingCommits(c, h, work, [])), note);
 }
 async function postTool(c) {
   const h = await here(c);
@@ -891,7 +913,7 @@ async function handle(host, event, raw, io) {
       return emit(host, event, await sessionStart({ ...base, source }));
     }
     case "prompt":
-      return emit(host, event, subagent ? null : await prompt(base));
+      return emit(host, event, subagent ? null : await prompt({ ...base, prompt: str(raw.prompt) }));
     case "post-tool": {
       const tool = str(raw.tool_name);
       const input = raw.tool_input ?? {};

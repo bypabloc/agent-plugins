@@ -90,6 +90,23 @@ export async function currentWork(io: Io, place: Place, session: string): Promis
 }
 
 /**
+ * Binds an unbound session to the one open work its prompt names by folder (`tmp/handoff/<work>/`), and returns it.
+ * Null when the session already has a work, or the prompt names none, several, or a work whose Status is done.
+ */
+export async function bindNamed(io: Io, place: Place, session: string, prompt: string): Promise<string | null> {
+  if (!SAFE.test(session) || (await currentWork(io, place, session))) return null
+  const base = handoffDir(place.store)
+  const works = await dirs(io, base)
+  const named = [...new Set([...prompt.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map(m => m[1]!))]
+    .filter(w => works.includes(w)) // fmt: skip
+  if (named.length !== 1) return null
+  const work = named[0]!
+  if (/^[\s>*-]*\**Status\**\s*:\**\s*done\b/im.test(await progressOf(io, place, work))) return null
+  await io.write(`${base}/.sessions/${session}`, `${work}\n`)
+  return work
+}
+
+/**
  * The session that bound itself to the same work after this one, or null. The newest link owns the work: the
  * older session is not pushed to go on, or two agents edit the same tree.
  */
