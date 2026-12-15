@@ -1311,14 +1311,42 @@ def _worktree_delete_ok(paths: list[str], cwd: str) -> bool:
     )
 
 
+def without_message_text(command: str) -> str:
+    """El comando con el texto de --body, -m, --title… de git/gh/glab vaciado: ese texto no se ejecuta (2026-12-15).
+
+    Solo se vacía un valor entre comillas simples, o entre dobles sin $(...) ni comillas invertidas: lo demás puede
+    ejecutar y se conserva. El resto del comando queda tal cual; si no se puede tokenizar, se devuelve igual.
+    """
+    try:
+        lexer = shlex.shlex(command, posix=False, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return command
+    program: str | None = None
+    out = command
+    for i, tok in enumerate(tokens):
+        if tok and all(c in "|&;()<>" for c in tok):
+            program = None
+            continue
+        if program is None and not ASSIGN_RE.match(tok) and tok not in DECLARE_CMDS:
+            program = os.path.basename(tok)
+        prev = tokens[i - 1] if i else ""
+        inert = tok.startswith("'") or (tok.startswith('"') and "$(" not in tok and "`" not in tok)
+        if program in MESSAGE_CMDS and prev in MESSAGE_FLAGS and inert and len(tok) > 1:
+            out = out.replace(tok, "MSG", 1)
+    return out
+
+
 def evaluate_command_safety(command: str, cwd: str) -> None:
     """Evalúa el comando: bloqueos deterministas → confirmaciones deterministas → auto-allow → Laya (solo ask)."""
     if not command.strip():
         sys.exit(0)
 
-    # 1. Patrones universalmente catastróficos
+    # 1. Patrones universalmente catastróficos (sin el texto de los mensajes de git/gh/glab, que no se ejecuta)
+    scanned = without_message_text(command)
     for pat in CATASTROPHIC_PATTERNS:
-        if re.search(pat, command) and (pat != NETCAT_PATTERN or NETCAT_COMMAND_RE.search(command)):
+        if re.search(pat, scanned) and (pat != NETCAT_PATTERN or NETCAT_COMMAND_RE.search(scanned)):
             log_step("regex.catastrophic", result="match", pattern=pat)
             _block(f"Comando catalogado como catastrófico/destructivo (patrón de alta criticidad: {pat}).\nComando recibido: {command}",
                    command, "regex.catastrophic", {"pattern": pat})
