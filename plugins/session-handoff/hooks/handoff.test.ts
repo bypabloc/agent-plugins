@@ -97,6 +97,17 @@ test('a quick stop after a block counts toward the cap even if PROGRESS.md was t
   expect('block' in first && first.block).toContain('external-wait')
 })
 
+test('a quick stop counted after PROGRESS.md changed says so, not "sin cambios"', () => {
+  // Seen 2026-12-16: the agent noted a hash and was told "Parada 3 de 3 sin cambios en PROGRESS.md".
+  const t0 = 1_000_000
+  const previous = { text: PENDING, blocks: 2, at: t0 }
+  const d = stopDecision(`${PENDING}Done: x (abc1234)\n`, previous, 'w', defaults, t0 + 10_000)
+  expect('block' in d && d.block).toContain('seguida')
+  expect('block' in d && d.block).not.toContain('sin cambios')
+  const same = stopDecision(PENDING, previous, 'w', defaults, t0 + 10_000)
+  expect('block' in same && same.block).toContain('sin cambios en PROGRESS.md')
+})
+
 test('an external-wait that waits on the user or names a block asks once to find a way around it', () => {
   // Seen 2026-12-05: `Phase: external-wait (verificación en dev bloqueada por DOMAIN de test …)` sat 2.5 h; a new
   // session solved it alone in minutes with a separate worktree.

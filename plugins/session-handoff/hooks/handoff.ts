@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.11'
+export const VERSION = '0.7.12'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -461,14 +461,16 @@ export function stopDecision(
   const blocks = previous && (previous.text === progress || quick) ? previous.blocks + 1 : 1
   if (blocks > MAX_BLOCKS) return { release: 'cap' }
   const step = stepOf(fields)
-  const tail = `(Parada ${blocks} de ${MAX_BLOCKS} sin cambios en PROGRESS.md.)`
+  // A quick stop counts even if PROGRESS.md changed: the notice says why, so the agent does not think its note was lost.
+  const counted = previous && previous.text !== progress ? 'seguida (menos de un minuto tras la anterior)' : 'sin cambios en PROGRESS.md'
+  const tail = `(Parada ${blocks} de ${MAX_BLOCKS} ${counted}.)`
   const texts = [
     `[session-handoff] El trabajo ${work} no terminó. Sigue ahora con el siguiente paso: ${step}. Los avisos de ` +
       'tokens no son un límite. Si lo que falta es esperar una tarea en segundo plano, un check o un aviso, pon ' +
       `\`Phase: external-wait\` y para: su notificación te despierta. ${tail}`,
     `[session-handoff] Segunda parada sin avance en ${work}. Solo ${Object.keys(c.blockReasons).join(', ')} ` +
       `justifican \`Status: blocked — <categoría>: <motivo>\`; si no, sigue con: ${step}. ${tail}`,
-    `[session-handoff] Último aviso para ${work}: la próxima parada sin cambios en PROGRESS.md se permitirá. Sigue ` +
+    `[session-handoff] Último aviso para ${work}: la próxima parada ${counted.split(' (')[0]} se permitirá. Sigue ` +
       `con ${step}, o anota el bloqueo. ${tail}`,
   ]
   return { block: decide ? `[session-handoff] ${decideText(c, fields.reason ?? 'sin motivo')}` : texts[blocks - 1]!, blocks }
