@@ -68,4 +68,4 @@ pendiente. Si no hubo hallazgos nuevos, dilo en una línea.
 
 - Nunca escribas en los proyectos vigilados ni en `~/.codex`, `~/.claude` o la configuración de WSL sin aprobación.
 - Nunca apruebes un `ask` de Synapse por el usuario ni ejecutes `synapse.py approve`.
-- No publiques releases ni etiquetes; eso lo decide el usuario (`AGENTS.md` §4).
+- Releases, tags e instalación solo con el ciclo completo de la skill `reparar-plugin` (regla `vigilancia.md`).
