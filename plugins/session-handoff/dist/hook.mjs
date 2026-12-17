@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.12";
+var VERSION = "0.7.13";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -911,7 +911,7 @@ async function handle(host, event, raw, io) {
   switch (event) {
     case "session-start": {
       const source = host === "codex" ? str(raw.source) || "startup" : "startup";
-      return emit(host, event, await sessionStart({ ...base, source }));
+      return emit(host, event, subagent ? null : await sessionStart({ ...base, source }));
     }
     case "prompt":
       return emit(host, event, subagent ? null : await prompt({ ...base, prompt: str(raw.prompt) }));

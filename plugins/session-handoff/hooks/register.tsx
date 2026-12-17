@@ -434,6 +434,8 @@ async function resume($: EngineInterface, text: string): Promise<void> {
 export const register: Register = on => {
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
+    // A subagent that compacts is not the bound session: the main handoff only misleads it (2026-12-16).
+    if ((e as { agent_id?: string }).agent_id !== undefined) return result
     const { io, place } = await here($, e.cwd)
     const text = await messageFor(io, place, e.session_id, e.source)
     await refresh($)
