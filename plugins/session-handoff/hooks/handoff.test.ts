@@ -198,7 +198,8 @@ test('the first two stop notices say how to keep in-progress after a user stop',
   const second = stopDecision(PENDING, { text: PENDING, blocks: 1 }, 'w', defaults)
   for (const d of [first, second]) expect('block' in d && d.block).toContain('anota `user-stop` en Current')
   const other = parseConfig('{"blockReasons": {"cost": "dinero"}}')
-  expect('block' in stopDecision(PENDING, null, 'w', other) && stopDecision(PENDING, null, 'w', other).block).not.toContain('user-stop')
+  const plain = stopDecision(PENDING, null, 'w', other)
+  expect('block' in plain && plain.block).not.toContain('user-stop')
 })
 
 test('a done work only gets the closing, the project one if it sets it', () => {
