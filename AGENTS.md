@@ -20,6 +20,7 @@ lógica:
 | `plugins/<x>/docs/bitacora/` | Una entrada por versión, vigilancia propia, aprendizajes y mejoras pendientes |
 | `tools/probe/`, `tools/fake-llm/` | Sondas de payload de cada host y LLM falso para los E2E |
 | `.claude/rules/`, `.claude/skills/` | Reglas siempre activas y skills `vigilar-plugins` y `reparar-plugin` |
+| `.claude/commands/watch/plugins.md` | `/watch:plugins`: vigilante de las sesiones activas de Claude Code (usar con `/loop` sin intervalo) |
 | `.agents/rules/` | Copia exacta de las reglas compartidas (`flujo.md`) para Codex y otros agentes |
 
 ## 2. Reglas
