@@ -69,6 +69,15 @@ test('SessionStart injects the bound handoff with the project context', async ($
   expect(text).toContain('--- PROGRESS.md ---')
 })
 
+test('a subagent that compacts does not get the main session handoff', async ($, on) => {
+  // Seen 2026-12-16: a workflow agent compacted and got the whole 29-65 handoff (19.9k) with the main Next step.
+  world(on, bound())
+  const sub = await $.classic.SessionStart({ source: 'compact', cwd: ROOT, session_id: SESSION, agent_id: 'a1' } as never)
+  expect((sub.additionalContext ?? []).join('\n')).not.toContain('[session-handoff] Trabajo 012-x')
+  const main = await $.classic.SessionStart({ source: 'compact', cwd: ROOT, session_id: SESSION })
+  expect((main.additionalContext ?? []).join('\n')).toContain('[session-handoff] Trabajo 012-x')
+})
+
 test('SessionStart without bound work gives the session id to bind one', async ($, on) => {
   world(on, {})
   const result = await $.classic.SessionStart({ source: 'startup', cwd: ROOT, session_id: SESSION })
