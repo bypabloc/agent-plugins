@@ -24,7 +24,7 @@ export async function handle(host: SubprocessHost, event: HostEvent, raw: Raw, i
   switch (event) {
     case 'session-start': {
       const source = host === 'codex' ? str(raw.source) || 'startup' : 'startup'
-      return emit(host, event, await actions.sessionStart({ ...base, source }))
+      return emit(host, event, subagent ? null : await actions.sessionStart({ ...base, source }))
     }
     case 'prompt':
       return emit(host, event, subagent ? null : await actions.prompt({ ...base, prompt: str(raw.prompt) }))
