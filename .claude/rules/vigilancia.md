@@ -10,6 +10,9 @@ con esa evidencia. Detalle: [`docs/vigilancia/README.md`](../../docs/vigilancia/
 - Cuando pide revisar los plugins, o cuando un `/loop` lo dispara (por ejemplo `/loop 30m revisa cómo van los plugins`).
 - Antes de un release: confirma que el síntoma que corrige la versión no volvió a aparecer en la ventana reciente.
 
+**Intervalo máximo: 50 minutos** (regla estricta del usuario, 2026-12-17). Ningún loop, cron o `ScheduleWakeup` de
+vigilancia pasa de 50 min (3000 s) entre ciclos, bajo ninguna condición. Menos sí se permite.
+
 Se usa la skill `vigilar-plugins`, que corre `scripts/vigilancia.py`. Para arreglar, la skill `reparar-plugin`.
 
 ## Qué se vigila

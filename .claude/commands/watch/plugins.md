@@ -147,7 +147,9 @@ como máximo** (el detalle va al reporte; el contexto crece en cada ciclo):
 Si ninguna sesión vigilada sigue activa y `last_alive` fue hace más de 2 h, dilo y, si corres en un `/loop`, termina con
 `ScheduleWakeup` `stop: true`. Si no, y corres dentro de un `/loop` sin intervalo, termina con `ScheduleWakeup`:
 `delaySeconds: 3000`, `prompt`: la misma entrada de `/loop` tal cual, `reason`: «próximo ciclo de watch:plugins».
-**Nunca más de 3300 s** (55 min, regla estricta del usuario). Si te lanzaron con un intervalo fijo, no programes nada.
+**Nunca más de 3000 s** (50 min): regla estricta del usuario, sin excepción por inactividad, cache ni ningún
+otro motivo; menos sí se permite. Si te lanzaron con un intervalo fijo de 50 min o menos, no programes nada; si el
+intervalo pasa de 50 min, recréalo en 50 min (`CronCreate` `*/50 * * * *`) y avísale al usuario.
 
 ## Reglas
 
