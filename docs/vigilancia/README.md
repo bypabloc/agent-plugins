@@ -24,7 +24,8 @@ python scripts/vigilancia.py --since 2d --json   # datos crudos para la skill
 ```
 
 En una sesión de Claude Code de este repo: "revisa cómo van los plugins" activa la skill. Para vigilancia continua
-mientras la sesión esté abierta: `/loop 30m revisa cómo van los plugins`.
+mientras la sesión esté abierta: `/loop /watch:plugins` (todas las sesiones activas) o
+`/loop /watch:plugins <sesión…> [synapse|handoff]`; ver [`.claude/commands/watch/plugins.md`](../../.claude/commands/watch/plugins.md).
 
 ## Agregar un proyecto
 
