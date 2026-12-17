@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.13'
+export const VERSION = '0.7.14'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -464,12 +464,16 @@ export function stopDecision(
   // A quick stop counts even if PROGRESS.md changed: the notice says why, so the agent does not think its note was lost.
   const counted = previous && previous.text !== progress ? 'seguida (menos de un minuto tras la anterior)' : 'sin cambios en PROGRESS.md'
   const tail = `(Parada ${blocks} de ${MAX_BLOCKS} ${counted}.)`
+  // Without it the agent only saw `Status: blocked — user-stop` and took it, losing in-progress (2026-12-17).
+  const userStop = 'user-stop' in c.blockReasons
+    ? 'Si el usuario pidió parar, anota `user-stop` en Current (Status sigue in-progress) y para. '
+    : ''
   const texts = [
     `[session-handoff] El trabajo ${work} no terminó. Sigue ahora con el siguiente paso: ${step}. Los avisos de ` +
       'tokens no son un límite. Si lo que falta es esperar una tarea en segundo plano, un check o un aviso, pon ' +
-      `\`Phase: external-wait\` y para: su notificación te despierta. ${tail}`,
+      `\`Phase: external-wait\` y para: su notificación te despierta. ${userStop}${tail}`,
     `[session-handoff] Segunda parada sin avance en ${work}. Solo ${Object.keys(c.blockReasons).join(', ')} ` +
-      `justifican \`Status: blocked — <categoría>: <motivo>\`; si no, sigue con: ${step}. ${tail}`,
+      `justifican \`Status: blocked — <categoría>: <motivo>\`; si no, sigue con: ${step}. ${userStop}${tail}`,
     `[session-handoff] Último aviso para ${work}: la próxima parada ${counted.split(' (')[0]} se permitirá. Sigue ` +
       `con ${step}, o anota el bloqueo. ${tail}`,
   ]

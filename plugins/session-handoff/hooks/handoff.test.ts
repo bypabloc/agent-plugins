@@ -191,6 +191,16 @@ test('a stop the user asked for, named user-stop in Current, lets the turn end',
   expect('block' in stopDecision(p.replace('user-stop', 'el usuario'), null, 'w', defaults)).toBe(true)
 })
 
+test('the first two stop notices say how to keep in-progress after a user stop', () => {
+  // Seen 2026-12-17: the user stopped a batch; the notices only offered `Status: blocked — user-stop`, the agent took
+  // it and the user then had to ask for a prompt to set it back to in-progress.
+  const first = stopDecision(PENDING, null, 'w', defaults)
+  const second = stopDecision(PENDING, { text: PENDING, blocks: 1 }, 'w', defaults)
+  for (const d of [first, second]) expect('block' in d && d.block).toContain('anota `user-stop` en Current')
+  const other = parseConfig('{"blockReasons": {"cost": "dinero"}}')
+  expect('block' in stopDecision(PENDING, null, 'w', other) && stopDecision(PENDING, null, 'w', other).block).not.toContain('user-stop')
+})
+
 test('a done work only gets the closing, the project one if it sets it', () => {
   const b = { work: 'w', folder: '/r/tmp/handoff/w', branch: 'b', source: 'startup', spec: null,
     files: { 'PROGRESS.md': 'Status: done' } } // fmt: skip
