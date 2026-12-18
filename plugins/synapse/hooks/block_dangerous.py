@@ -90,6 +90,7 @@ from common import (
     laya_skip_reason,
     log_step,
     parse_command_targets,
+    resolve_path,
     plugin_config,
     project_config_path,
     read_hook_input,
@@ -159,12 +160,6 @@ CATASTROPHIC_PATTERNS = [
 # docker y sus flags globales (--context x, -H x) hasta el sub-comando
 DOCKER_CMD = r"\bdocker\s+(--?[\w-]+(=\S+|\s+[^-\s]\S*)?\s+)*"
 
-# Docker sin vuelta atrás: borra volúmenes (las bases de datos del usuario viven ahí). Se bloquea (2026-12-17).
-DOCKER_DATA_LOSS_PATTERNS = [
-    DOCKER_CMD + r"(system\s+prune|volume\s+(prune|rm|remove))\b",
-    r"\bdocker(\s+|-)compose\b[^;&|\n]*\sdown\b[^;&|\n]*\s(--volumes|-[a-zA-Z]*v[a-zA-Z]*)\b",
-]
-
 # Operaciones recuperables solo con esfuerzo: siempre requieren confirmación humana
 ASK_PATTERNS = [
     r"git\s+push\b[^;&|\n]*(--force\b|--force-with-lease\b|\s-f\b)",
@@ -182,9 +177,8 @@ ASK_PATTERNS = [
     r"\bdocker\b.*\s--pid[=\s]+host\b",
     r"\bdocker\b.*docker\.sock\b",
     r"--unix-socket[=\s]+\S*docker\.sock\b",  # API de Docker directa (las consultas GET se eximen)
-    # Borrados de Docker que se pueden rehacer (imágenes, caché, contenedores); los volúmenes están en DOCKER_DATA_LOSS_PATTERNS
-    DOCKER_CMD + r"(container|image|network|builder|buildx)\s+prune\b",
-    DOCKER_CMD + r"((container|image)\s+)?(rm|rmi|kill)\b",
+    # Imágenes: se comparten entre proyectos y no tienen dueño; los contenedores, volúmenes y redes van por docker_scope
+    DOCKER_CMD + r"(image\s+rm|rmi)\b",
     # Servidor HTTP que expone el home o la raíz del sistema a la red
     r"\bhttp\.server\b.*\s(-d|--directory)[=\s]+(~|\$HOME|/home/[^/\s]+|/root|/)/?(\s|$)",
 ]
@@ -214,6 +208,179 @@ def is_docker_api_read(subcmd: str) -> bool:
     return bool(urls) and all(DOCKER_API_READ_RE.match(u) for u in urls)
 
 
+# Docker: un comando que borra o detiene contenedores, volúmenes o redes solo pasa si son de este proyecto (2026-12-17).
+# El dueño sale de las etiquetas de docker compose: el working_dir de sus contenedores debe caer en allowed_roots.
+DOCKER_GLOBAL_VALUE_FLAGS = {"-c", "--context", "-H", "--host", "--config", "-l", "--log-level"}
+COMPOSE_VALUE_FLAGS = {"-f", "--file", "-p", "--project-name", "--project-directory", "--env-file", "--profile", "--ansi",
+                       "--progress", "--parallel"}
+DOCKER_STOP_CMDS = {"rm", "kill", "stop", "restart", "pause"}
+DOCKER_STOP_VALUE_FLAGS = {"-s", "--signal", "-t", "--time", "--timeout"}
+COMPOSE_STOP_CMDS = DOCKER_STOP_CMDS | {"down"}
+# $(docker ps -q) o $(docker volume ls -q) sin --filter: todos los de la máquina
+DOCKER_MASS_RE = re.compile(r"\$\(\s*docker\s+(ps|(container|volume|network)\s+ls)\b(?![^)]*(--filter|\s-f\b))")
+COMPOSE_LABEL = "com.docker.compose.project"
+
+
+def _docker(*args: str) -> subprocess.CompletedProcess[str] | None:
+    """Consulta al CLI de Docker (None si no está o no responde)."""
+    try:
+        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+
+
+def _compose_owner(project: str, roots: tuple[str, ...]) -> str:
+    """'own', 'foreign' o 'unknown' para un proyecto de compose, por el working_dir de sus contenedores."""
+    ps = _docker("ps", "-a", "--filter", f"label={COMPOSE_LABEL}={project}", "--format",
+                 '{{.Label "com.docker.compose.project.working_dir"}}')
+    if ps is None or ps.returncode:
+        return "unknown"
+    dirs = {d for d in ps.stdout.splitlines() if d}
+    if not dirs:  # sin contenedores: sus volúmenes, si quedan, no tienen dueño visible
+        vols = _docker("volume", "ls", "-q", "--filter", f"label={COMPOSE_LABEL}={project}")
+        return "own" if vols is not None and not vols.returncode and not vols.stdout.strip() else "unknown"
+    return "foreign" if any(is_outside_project(d, "/", roots) for d in dirs) else "own"
+
+
+def _docker_owner(kind: str, name: str, roots: tuple[str, ...]) -> str:
+    """'own', 'foreign' o 'unknown' para un contenedor, volumen o red; uno que no existe no afecta a nadie ('own')."""
+    fmt = ('{{index .Config.Labels "com.docker.compose.project.working_dir"}}' if kind == "container"
+           else '{{index .Labels "' + COMPOSE_LABEL + '"}}')
+    out = _docker("inspect", "--type", kind, "-f", fmt, name)
+    if out is None:
+        return "unknown"
+    if out.returncode:
+        return "own" if "no such" in out.stderr.lower() else "unknown"
+    value = out.stdout.strip().replace("<no value>", "")
+    if not value:
+        return "unknown"
+    if kind == "container":
+        return "foreign" if is_outside_project(value, "/", roots) else "own"
+    return _compose_owner(value, roots)
+
+
+def _positionals(args: list[str], value_flags: set[str]) -> list[str]:
+    out, skip = [], False
+    for tok in args:
+        if skip:
+            skip = False
+        elif tok.startswith("-"):
+            skip = tok in value_flags
+        else:
+            out.append(tok)
+    return out
+
+
+def _docker_subcommand(sc: str, cwd: str | None, roots: tuple[str, ...], raw: str) -> list[tuple[str, str]]:
+    """(dueño, descripción) de cada recurso que el sub-comando borra o detiene; [] si no es de esos.
+
+    `raw` es el texto con los $(...) sin vaciar: `docker rm -f $(docker ps -aq)` llega como `docker rm -f $()`."""
+    try:
+        tokens = shlex.split(sc, posix=True)
+    except ValueError:
+        return []
+    env: dict[str, str] = {}
+    while tokens and (tokens[0] == "sudo" or re.match(r"^[A-Za-z_]\w*=", tokens[0])):
+        if "=" in tokens[0]:
+            key, _, val = tokens[0].partition("=")
+            env[key] = val
+        tokens = tokens[1:]
+    if not tokens:
+        return []
+    exe = os.path.basename(tokens[0])
+    if exe == "docker-compose":
+        args = ["compose", *tokens[1:]]
+    elif exe == "docker":
+        args, i = tokens[1:], 0
+        while i < len(args) and args[i].startswith("-"):
+            i += 2 if args[i] in DOCKER_GLOBAL_VALUE_FLAGS else 1
+        args = args[i:]
+    else:
+        return []
+    if not args:
+        return []
+    if args[0] == "compose":
+        return _compose_subcommand(args[1:], env, cwd, roots)
+    if len(args) > 1 and args[1] == "prune":
+        return [("foreign", f"docker {args[0]} prune (toda la máquina)")]
+    if args[0] == "container" and len(args) > 1:
+        args = args[1:]
+    if args[0] in DOCKER_STOP_CMDS:
+        kind, names = "container", _positionals(args[1:], DOCKER_STOP_VALUE_FLAGS)
+    elif args[0] in ("volume", "network") and len(args) > 1 and args[1] in ("rm", "remove"):
+        kind, names = args[0], _positionals(args[2:], set())
+    else:
+        return []
+    if "$()" in sc and DOCKER_MASS_RE.search(raw):
+        return [("foreign", f"docker {' '.join(args[:2])} sobre todos los recursos de la máquina")]
+    result = []
+    for name in names:
+        owner = "unknown" if any(c in name for c in "$`*?") else _docker_owner(kind, name, roots)
+        result.append((owner, f"{kind} {name}"))
+    return result
+
+
+def _compose_subcommand(args: list[str], env: dict[str, str], cwd: str | None, roots: tuple[str, ...]) -> list[tuple[str, str]]:
+    project = env.get("COMPOSE_PROJECT_NAME")
+    folder = files = None
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        flag, _, val = args[i].partition("=")
+        if flag in COMPOSE_VALUE_FLAGS and not val:
+            val = args[i + 1] if i + 1 < len(args) else ""
+            i += 1
+        if flag in ("-p", "--project-name"):
+            project = val
+        elif flag == "--project-directory":
+            folder = val
+        elif flag in ("-f", "--file") and files is None:
+            files = val
+        i += 1
+    if i >= len(args) or args[i] not in COMPOSE_STOP_CMDS:
+        return []
+    if project:
+        return [(_compose_owner(project, roots), f"proyecto de compose {project}")]
+    target = folder or (os.path.dirname(files) or "." if files else ".")
+    if cwd is None or "$" in target:
+        return [("unknown", f"docker compose {args[i]} en un directorio no determinable")]
+    owner = "foreign" if is_outside_project(target, cwd, roots) else "own"
+    return [(owner, f"docker compose {args[i]} en {resolve_path(target, cwd)}")]
+
+
+def docker_scope(command: str, cwd: str) -> tuple[str, str] | None:
+    """('block', detalle) si un comando de Docker borra o detiene recursos de otros proyectos o de toda la máquina,
+    ('ask', detalle) si no se puede saber de quién son, None si todo es de este proyecto o no es de esos comandos.
+    Sigue los `cd` literales, `bash -c` y $(...), y no mira búsquedas ni listados."""
+    roots = allowed_roots(cwd)
+    found: list[tuple[str, str]] = []
+
+    def visit(text: str, here: str | None) -> str | None:
+        outer, inner = _split_substitutions(text)
+        for sub in inner:
+            visit(sub, here)
+        for sc in extract_bash_tokens(outer):
+            cmd, paths = parse_command_targets(sc)
+            if cmd == "cd":
+                dest = paths[0] if paths else "~"
+                here = None if here is None or "$" in dest else resolve_path(dest, here)
+                continue
+            if cmd in ASK_EXEMPT_CMDS:
+                continue
+            script = _shell_c_script(sc)
+            if script is not None:
+                visit(script, here)
+                continue
+            found.extend(_docker_subcommand(sc, here, roots, text))
+        return here
+
+    visit(command, cwd)
+    for level, owners in (("block", {"foreign"}), ("ask", {"unknown"})):
+        hits = [desc for owner, desc in found if owner in owners]
+        if hits:
+            return level, ", ".join(hits)
+    return None
+
+
 def _split_substitutions(text: str) -> tuple[str, list[str]]:
     """El texto con cada $(...) de primer nivel vaciado, y el contenido de cada uno (anidados incluidos)."""
     outer, inner, i = [], [], 0
@@ -234,15 +401,15 @@ def _split_substitutions(text: str) -> tuple[str, list[str]]:
     return "".join(outer), inner
 
 
-def ask_pattern_hit(command: str, patterns: list[str] = ASK_PATTERNS) -> str | None:
-    """Primer patrón de `patterns` (ASK_PATTERNS por defecto) presente en algún sub-comando que no sea de búsqueda o listado.
+def ask_pattern_hit(command: str) -> str | None:
+    """Primer patrón de ASK_PATTERNS presente en algún sub-comando que no sea de búsqueda o listado.
 
     El script de `bash -c '…'` y el contenido de cada $(...) se miran como sub-comandos propios (2026-12-15):
     un `ls /usr/bin/docker` y un GET al docker.sock no se juntan en un mismo patrón.
     """
     outer, inner = _split_substitutions(command)
     for sub in inner:
-        hit = ask_pattern_hit(sub, patterns)
+        hit = ask_pattern_hit(sub)
         if hit:
             return hit
     for sc in extract_bash_tokens(outer):
@@ -251,11 +418,11 @@ def ask_pattern_hit(command: str, patterns: list[str] = ASK_PATTERNS) -> str | N
             continue
         script = _shell_c_script(sc)
         if script is not None:
-            hit = ask_pattern_hit(script, patterns)
+            hit = ask_pattern_hit(script)
             if hit:
                 return hit
             continue
-        for pat in patterns:
+        for pat in ASK_PATTERNS:
             if re.search(pat, sc):
                 return pat
     return None
@@ -1364,14 +1531,13 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                    command, "regex.catastrophic", {"pattern": pat})
     log_step("regex.catastrophic", result="no_match", checked=len(CATASTROPHIC_PATTERNS))
 
-    # 1a. Docker que borra volúmenes: bloqueo con salida para el agente
-    docker_pat = ask_pattern_hit(scanned, DOCKER_DATA_LOSS_PATTERNS)
-    if docker_pat:
-        _block("Borrar volúmenes de Docker (system prune, volume prune/rm, compose down -v) destruye datos sin vuelta atrás. "
-               "No lo intentes con otra forma. Para liberar espacio usa image/builder prune o borra contenedores por nombre; "
-               "para recrear un stack, docker compose down sin -v. Si de verdad hay que borrar volúmenes, pide al usuario "
-               f"que lo ejecute en su terminal y sigue con lo demás.\nComando recibido: {command}",
-               command, "structure.docker_destructive", {"pattern": docker_pat})
+    # 1a. Docker sobre recursos de otros proyectos o de toda la máquina: bloqueo con salida para el agente
+    docker = docker_scope(scanned, cwd)
+    if docker and docker[0] == "block":
+        _block(f"Este comando de Docker afecta a recursos que no son de este proyecto: {docker[1]}. Actúa solo sobre los "
+               "contenedores, volúmenes y redes de este proyecto (su docker compose, o por nombre). No lo intentes con otra "
+               "forma: si de verdad hay que hacerlo, pide al usuario que lo ejecute en su terminal y sigue con lo demás."
+               f"\nComando recibido: {command}", command, "structure.docker_scope", {"targets": docker[1]})
 
     # 1b. Reglas multi-agente deterministas: auto-aprobación, otro agente sin guardrails, PowerShell/cmd
     if SELF_APPROVAL_RE.search(command) or (APPROVAL_STATE_RE.search(command) and not _only_reads_approvals(command, cwd)):
@@ -1507,6 +1673,10 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
         _decide("ask", windows[2], command, windows[1])
 
     # 3. Confirmaciones deterministas, antes del auto-allow (un 'allow' salta el sistema de permisos de Claude Code)
+    if docker:
+        _decide("ask", f"No se pudo confirmar que estos recursos de Docker sean de este proyecto: {docker[1]}. Confirma si "
+                "es intencional; mientras tanto puedes seguir con lo que no dependa de este comando.", command,
+                "structure.docker_scope", evidence={"targets": docker[1]})
     pat = ask_pattern_hit(command)
     if pat:
         log_step("regex.ask", result="match", pattern=pat)
