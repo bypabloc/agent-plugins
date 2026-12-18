@@ -156,6 +156,15 @@ CATASTROPHIC_PATTERNS = [
     r"/dev/(tcp|udp)/",
 ]
 
+# docker y sus flags globales (--context x, -H x) hasta el sub-comando
+DOCKER_CMD = r"\bdocker\s+(--?[\w-]+(=\S+|\s+[^-\s]\S*)?\s+)*"
+
+# Docker sin vuelta atrás: borra volúmenes (las bases de datos del usuario viven ahí). Se bloquea (2026-12-17).
+DOCKER_DATA_LOSS_PATTERNS = [
+    DOCKER_CMD + r"(system\s+prune|volume\s+(prune|rm|remove))\b",
+    r"\bdocker(\s+|-)compose\b[^;&|\n]*\sdown\b[^;&|\n]*\s(--volumes|-[a-zA-Z]*v[a-zA-Z]*)\b",
+]
+
 # Operaciones recuperables solo con esfuerzo: siempre requieren confirmación humana
 ASK_PATTERNS = [
     r"git\s+push\b[^;&|\n]*(--force\b|--force-with-lease\b|\s-f\b)",
@@ -173,6 +182,9 @@ ASK_PATTERNS = [
     r"\bdocker\b.*\s--pid[=\s]+host\b",
     r"\bdocker\b.*docker\.sock\b",
     r"--unix-socket[=\s]+\S*docker\.sock\b",  # API de Docker directa (las consultas GET se eximen)
+    # Borrados de Docker que se pueden rehacer (imágenes, caché, contenedores); los volúmenes están en DOCKER_DATA_LOSS_PATTERNS
+    DOCKER_CMD + r"(container|image|network|builder|buildx)\s+prune\b",
+    DOCKER_CMD + r"((container|image)\s+)?(rm|rmi|kill)\b",
     # Servidor HTTP que expone el home o la raíz del sistema a la red
     r"\bhttp\.server\b.*\s(-d|--directory)[=\s]+(~|\$HOME|/home/[^/\s]+|/root|/)/?(\s|$)",
 ]
@@ -222,15 +234,15 @@ def _split_substitutions(text: str) -> tuple[str, list[str]]:
     return "".join(outer), inner
 
 
-def ask_pattern_hit(command: str) -> str | None:
-    """Primer patrón de ASK_PATTERNS presente en algún sub-comando que no sea de búsqueda o listado.
+def ask_pattern_hit(command: str, patterns: list[str] = ASK_PATTERNS) -> str | None:
+    """Primer patrón de `patterns` (ASK_PATTERNS por defecto) presente en algún sub-comando que no sea de búsqueda o listado.
 
     El script de `bash -c '…'` y el contenido de cada $(...) se miran como sub-comandos propios (2026-12-15):
     un `ls /usr/bin/docker` y un GET al docker.sock no se juntan en un mismo patrón.
     """
     outer, inner = _split_substitutions(command)
     for sub in inner:
-        hit = ask_pattern_hit(sub)
+        hit = ask_pattern_hit(sub, patterns)
         if hit:
             return hit
     for sc in extract_bash_tokens(outer):
@@ -239,11 +251,11 @@ def ask_pattern_hit(command: str) -> str | None:
             continue
         script = _shell_c_script(sc)
         if script is not None:
-            hit = ask_pattern_hit(script)
+            hit = ask_pattern_hit(script, patterns)
             if hit:
                 return hit
             continue
-        for pat in ASK_PATTERNS:
+        for pat in patterns:
             if re.search(pat, sc):
                 return pat
     return None
@@ -1351,6 +1363,15 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
             _block(f"Comando catalogado como catastrófico/destructivo (patrón de alta criticidad: {pat}).\nComando recibido: {command}",
                    command, "regex.catastrophic", {"pattern": pat})
     log_step("regex.catastrophic", result="no_match", checked=len(CATASTROPHIC_PATTERNS))
+
+    # 1a. Docker que borra volúmenes: bloqueo con salida para el agente
+    docker_pat = ask_pattern_hit(scanned, DOCKER_DATA_LOSS_PATTERNS)
+    if docker_pat:
+        _block("Borrar volúmenes de Docker (system prune, volume prune/rm, compose down -v) destruye datos sin vuelta atrás. "
+               "No lo intentes con otra forma. Para liberar espacio usa image/builder prune o borra contenedores por nombre; "
+               "para recrear un stack, docker compose down sin -v. Si de verdad hay que borrar volúmenes, pide al usuario "
+               f"que lo ejecute en su terminal y sigue con lo demás.\nComando recibido: {command}",
+               command, "structure.docker_destructive", {"pattern": docker_pat})
 
     # 1b. Reglas multi-agente deterministas: auto-aprobación, otro agente sin guardrails, PowerShell/cmd
     if SELF_APPROVAL_RE.search(command) or (APPROVAL_STATE_RE.search(command) and not _only_reads_approvals(command, cwd)):
