@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.14";
+var VERSION = "0.7.15";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -187,8 +187,9 @@ function parseConfig(text) {
 function progressFields(text) {
   const found = {};
   for (const [key, label] of Object.entries(LABELS)) {
-    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$`, "im");
-    const value = pattern.exec(text)?.[1]?.replace(/^[*\s]+|[*\s]+$/g, "");
+    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, "im");
+    const match = pattern.exec(text);
+    const value = match && `${match[1]}${match[2]}`.replace(/\s+/g, " ").replace(/^[*\s]+|[*\s]+$/g, "");
     if (value)
       found[key] = value;
   }
@@ -342,7 +343,7 @@ function gapsText(progress) {
   return `[session-handoff] PROGRESS.md no tiene ${gaps.map((g) => `\`${g}:\``).join(", ")}: el plugin lee líneas «Etiqueta: valor» ` + "arriba del archivo (un título ## no cuenta). Sin Next step, Stop deja terminar el turno con trabajo pendiente. " + "Agrégalas arriba, una por línea; el detalle puede seguir debajo.";
 }
 function longText(labels) {
-  return `[session-handoff] Cada línea de estado es corta (máximo ${LINE_MAX} caracteres); el historial y el detalle van ` + `en el cuerpo de PROGRESS.md, debajo. Largas ahora: ${labels.join(", ")}.`;
+  return `[session-handoff] Cada línea de estado es corta (máximo ${LINE_MAX} caracteres); el historial y el detalle van ` + `en el cuerpo de PROGRESS.md, debajo; acórtala en vez de partirla en dos líneas. Largas ahora: ${labels.join(", ")}.`;
 }
 var QUICK_STOP_MS = 60000;
 var MAX_WAITS = 3;

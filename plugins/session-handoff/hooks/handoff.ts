@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.14'
+export const VERSION = '0.7.15'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -113,8 +113,10 @@ export function parseConfig(text: string | null): Config {
 export function progressFields(text: string): Omit<WorkStatus, 'work'> {
   const found: Partial<Record<Key | 'reason' | 'phase_note', string>> = {}
   for (const [key, label] of Object.entries(LABELS) as [Key, string][]) {
-    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$`, 'im')
-    const value = pattern.exec(text)?.[1]?.replace(/^[*\s]+|[*\s]+$/g, '')
+    // An indented line that is not a bullet continues the value: an agent wraps a long line to stay under LINE_MAX.
+    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, 'im')
+    const match = pattern.exec(text)
+    const value = match && `${match[1]}${match[2]}`.replace(/\s+/g, ' ').replace(/^[*\s]+|[*\s]+$/g, '')
     if (value) found[key] = value
   }
   const status = /^(in-progress|done|blocked)\b[\s—–:-]*(.*)$/i.exec(found.status ?? '')
@@ -388,7 +390,7 @@ export function duplicateText(progress: string): string | null {
 export function longText(labels: string[]): string {
   return (
     `[session-handoff] Cada línea de estado es corta (máximo ${LINE_MAX} caracteres); el historial y el detalle van ` +
-    `en el cuerpo de PROGRESS.md, debajo. Largas ahora: ${labels.join(', ')}.`
+    `en el cuerpo de PROGRESS.md, debajo; acórtala en vez de partirla en dos líneas. Largas ahora: ${labels.join(', ')}.`
   )
 }
 

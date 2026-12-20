@@ -397,3 +397,16 @@ test('el aviso de escritura sin vínculo nombra el trabajo y el archivo del vín
   expect(told).toContain('research-explorations')
   expect(told).toContain('/r/tmp/handoff/.sessions/s1')
 })
+
+test('a status line wrapped onto an indented line keeps its continuation (seen 2026-12-20: Stop quoted «… y»)', () => {
+  const progress =
+    'Status: in-progress\nPhase: implementation\nNext step: confirmar el DOMAIN del stack de test (sin valores) y\n' +
+    '  decidir cómo alinearlo; luego la tanda 1.\n\n## Detalle\n- Done:\n  - item\n'
+  expect(progressFields(progress).next_step).toBe(
+    'confirmar el DOMAIN del stack de test (sin valores) y decidir cómo alinearlo; luego la tanda 1.',
+  )
+  // A nested bullet is a list, not a continuation.
+  expect(progressFields('Done: tanda 1\n  - 29 cerrada\nNext step: x').done).toBe('tanda 1')
+  const decision = stopDecision(progress, null, '29-65', defaults)
+  expect('block' in decision && decision.block).toContain('y decidir cómo alinearlo; luego la tanda 1.')
+})
