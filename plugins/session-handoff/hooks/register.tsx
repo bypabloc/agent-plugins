@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+import { askDeniedText, strayCopyText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
-import { activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, unnoted,
+import { activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, strayCopyOf, unnoted,
   progressOf, specOf, statusOf, takenOverBy } from './store' // fmt: skip
 import { keepTail, slim } from './tail'
 
@@ -270,6 +270,8 @@ async function afterTool<R extends { block?: string }>(
   const text = await $.fs.read(path).then(t => t as string, () => '')
   const long = tooLong(progressFields(text))
   const { io, place: cwdPlace } = await here($)
+  const real = await strayCopyOf(io, path, cwdPlace)
+  if (real) return { ...result, block: strayCopyText(path, real) }
   const place = placeOfProgress(path, cwdPlace)
   const size = sizeText(text, (await configOf(io, place.root)).progressMaxLines)
   const work = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(path)?.[1] ?? ''

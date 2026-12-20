@@ -4,13 +4,13 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, badPhaseText, badStatusText, boundByPromptText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+  askDeniedText, strayCopyText, badPhaseText, badStatusText, boundByPromptText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
   pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
-  activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf,
+  activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf, strayCopyOf,
   specOf, takenOverBy, unnoted,
 } from './store' // fmt: skip
 import { type Host, TERMS } from './terms'
@@ -157,9 +157,11 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
   const progress = c.event.paths.map(p => p.replace(/\\/g, '/')).find(p => PROGRESS_PATH.test(p))
   if (!progress) return null
   const path = absolute(progress, c.cwd)
+  const real = await strayCopyOf(c.io, path, h.place)
+  if (real) return strayCopyText(path, real)
   const place = placeOfProgress(path, h.place)
-  const max = (await configOf(c.io, place.root)).progressMaxLines
   const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? ''
+  const max = (await configOf(c.io, place.root)).progressMaxLines
   const linked = place === h.place ? work : await currentWork(c.io, place, c.session)
   const unbound = linked ? null : unboundWriteText(name, handoffDir(place.store), c.session, writeTools(c.host))
   return joined(unbound, progressNotes((await c.io.read(path)) ?? '', max))
