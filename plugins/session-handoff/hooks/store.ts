@@ -45,6 +45,17 @@ export const placeOfProgress = (path: string, place: Place): Place => {
   return store === undefined || store === place.store ? place : { root: store, store, branch: '' }
 }
 
+/**
+ * The real PROGRESS.md for one written under a worktree's own tmp/handoff/ (a copy the plugin never reads), or null.
+ * Seen 2026-12-20: an agent wrote the copy and the unbound warning asked it to bind inside the worktree.
+ */
+export async function strayCopyOf(io: Io, path: string, place: Place): Promise<string | null> {
+  const m = /^(.*)\/tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(path)
+  if (!m || m[1] === place.store) return null
+  const owner = await placeOf(io, m[1]!)
+  return owner.store === m[1] ? null : `${handoffDir(owner.store)}/${m[2]}/PROGRESS.md`
+}
+
 /** The config files of the monorepo plugins in the project: the versioned one and the local, unversioned one. */
 export const PROJECT_CONFIG_FILE = '.agent-plugins.json'
 export const LOCAL_CONFIG_FILE = '.agent-plugins.local.json'

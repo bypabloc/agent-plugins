@@ -29,7 +29,7 @@ function memoryIo(files: Record<string, string>, git: Record<string, string> = {
       if (!names.size) throw new Error(`ENOENT ${dir}`)
       return [...names].map(([name, kind]) => ({ name, kind, mtimeMs: mtimes[`${dir}/${name}`] }))
     },
-    git: async (_cwd, args) => git[args.join(' ')] ?? (args[0] === 'rev-parse' && args[1] === '--show-toplevel' ? ROOT : ''),
+    git: async (cwd, args) => git[`${cwd}::${args.join(' ')}`] ?? git[args.join(' ')] ?? (args[0] === 'rev-parse' && args[1] === '--show-toplevel' ? ROOT : ''),
   }
 }
 
@@ -163,10 +163,23 @@ describe('commits, prompt and PROGRESS.md', () => {
   test('a PROGRESS.md written outside the cwd checkout is checked against its own link', async () => {
     const path = '/otro/tmp/handoff/vigilancia/PROGRESS.md'
     const files: Record<string, string> = { [path]: PENDING }
-    const write = () => actions.postTool({ ...ctx(memoryIo(files)), event: { tool: 'write', paths: [path] } })
+    const io = memoryIo(files, { '/otro::rev-parse --show-toplevel': '/otro' })
+    const write = () => actions.postTool({ ...ctx(io), event: { tool: 'write', paths: [path] } })
     expect(await write()).toContain(`/otro/tmp/handoff/.sessions/${SESSION}`)
     files[`/otro/tmp/handoff/.sessions/${SESSION}`] = 'vigilancia\n'
     expect(await write()).toBeNull()
+  })
+
+  test('a PROGRESS.md written under a worktree is a copy: the notice points to the main checkout', async () => {
+    const wt = `${ROOT}-wt`
+    const files = boundWorld()
+    const io = memoryIo(files, {
+      [`${wt}::rev-parse --show-toplevel`]: wt,
+      [`${wt}::rev-parse --path-format=absolute --git-common-dir`]: `${ROOT}/.git`,
+    })
+    const text = await actions.postTool({ ...ctx(io), event: { tool: 'write', paths: [`${wt}/tmp/handoff/012-x/PROGRESS.md`] } })
+    expect(text).toContain(`${ROOT}/tmp/handoff/012-x/PROGRESS.md`)
+    expect(text).not.toContain('.sessions')
   })
 
   test('patch paths', () => {

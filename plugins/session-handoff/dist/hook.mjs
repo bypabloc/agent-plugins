@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.15";
+var VERSION = "0.7.16";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -331,6 +331,9 @@ var SINGLE = ["Status", "Phase", "Next step"];
 function boundByPromptText(work, base, session) {
   return `[session-handoff] Vinculé esta sesión a ${work} (${base}/.sessions/${session}) porque el mensaje nombra su carpeta: ` + "desde ahora hay aviso de commits sin anotar, Stop y reinyección del handoff al compactar. Si PROGRESS.md dice " + "blocked y lo retomas, pon Status: in-progress con el paso actual.";
 }
+function strayCopyText(copy, real) {
+  return `[session-handoff] Escribiste ${copy}, una copia dentro de un worktree: el plugin solo lee ${real} (el handoff ` + "vive en el checkout principal, también desde un worktree). Pasa ahí lo que cambiaste y borra la copia; no crees " + "un vínculo dentro del worktree.";
+}
 function unboundWriteText(work, base, session, writeTools) {
   return `[session-handoff] Escribiste ${work}/PROGRESS.md, pero esta sesión no está vinculada a ningún trabajo: sin vínculo no ` + "hay aviso de commits sin anotar, ni Stop, ni reinyección del handoff al compactar. Si el trabajo es tuyo, escribe " + `${work} en ${base}/.sessions/${session}${writeTools ? ` con ${writeTools}` : ""}.`;
 }
@@ -479,6 +482,13 @@ var placeOfProgress = (path, place) => {
   const store = /^(.*)\/tmp\/handoff\/[^/]+\/PROGRESS\.md$/.exec(path)?.[1];
   return store === undefined || store === place.store ? place : { root: store, store, branch: "" };
 };
+async function strayCopyOf(io, path, place) {
+  const m = /^(.*)\/tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(path);
+  if (!m || m[1] === place.store)
+    return null;
+  const owner = await placeOf(io, m[1]);
+  return owner.store === m[1] ? null : `${handoffDir(owner.store)}/${m[2]}/PROGRESS.md`;
+}
 var PROJECT_CONFIG_FILE = ".agent-plugins.json";
 var LOCAL_CONFIG_FILE = ".agent-plugins.local.json";
 var SECTION = "session-handoff";
@@ -785,9 +795,12 @@ async function afterTool(c, h) {
   if (!progress)
     return null;
   const path = absolute(progress, c.cwd);
+  const real = await strayCopyOf(c.io, path, h.place);
+  if (real)
+    return strayCopyText(path, real);
   const place = placeOfProgress(path, h.place);
-  const max = (await configOf(c.io, place.root)).progressMaxLines;
   const name = /(?:^|\/)tmp\/handoff\/([^/]+)\/PROGRESS\.md$/.exec(progress)?.[1] ?? "";
+  const max = (await configOf(c.io, place.root)).progressMaxLines;
   const linked = place === h.place ? work : await currentWork(c.io, place, c.session);
   const unbound = linked ? null : unboundWriteText(name, handoffDir(place.store), c.session, writeTools(c.host));
   return joined(unbound, progressNotes(await c.io.read(path) ?? "", max));

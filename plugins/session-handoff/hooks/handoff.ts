@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.15'
+export const VERSION = '0.7.16'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -350,6 +350,15 @@ export function boundByPromptText(work: string, base: string, session: string): 
     `[session-handoff] Vinculé esta sesión a ${work} (${base}/.sessions/${session}) porque el mensaje nombra su carpeta: ` +
     'desde ahora hay aviso de commits sin anotar, Stop y reinyección del handoff al compactar. Si PROGRESS.md dice ' +
     'blocked y lo retomas, pon Status: in-progress con el paso actual.'
+  )
+}
+
+/** A PROGRESS.md written under a worktree: the plugin reads only the one in the main checkout. */
+export function strayCopyText(copy: string, real: string): string {
+  return (
+    `[session-handoff] Escribiste ${copy}, una copia dentro de un worktree: el plugin solo lee ${real} (el handoff ` +
+    'vive en el checkout principal, también desde un worktree). Pasa ahí lo que cambiaste y borra la copia; no crees ' +
+    'un vínculo dentro del worktree.'
   )
 }
 

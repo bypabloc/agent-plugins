@@ -40,7 +40,7 @@ function world(on: On, files: Record<string, string>, git: Record<string, string
       'log -1 --format=%h %ct %ce %p': `b0c1d2e ${Math.floor(Date.now() / 1000)} dev@example.com a1b2c3d`,
     }
     const key = e.argv.slice(1).join(' ')
-    const stdout = git[key] ?? out[key]
+    const stdout = git[`${at(String((e as { init?: { cwd?: string } }).init?.cwd ?? ''))}::${key}`] ?? git[key] ?? out[key]
     const code = stdout === undefined ? 1 : 0
     return { value: { exitCode: code, stdout: stdout ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -481,12 +481,29 @@ test('el vínculo de un PROGRESS.md escrito fuera del repo del cwd se busca en e
   const other = `${ROOT}-otro`
   const path = `${other}/tmp/handoff/vigilancia/PROGRESS.md`
   const files: Record<string, string> = { [path]: 'Status: in-progress\nPhase: implementation\nNext step: corte' }
-  world(on, files)
+  world(on, files, {
+    [`${other}::rev-parse --show-toplevel`]: other,
+    [`${other}::rev-parse --path-format=absolute --git-common-dir`]: `${other}/.git`,
+  })
   const write = () => $.classic.PostToolUse({ tool_name: 'Write', tool_input: { file_path: path }, tool_response: {},
     tool_use_id: 't1', session_id: SESSION }) // fmt: skip
   expect((await write()).block).toContain(`${other}/tmp/handoff/.sessions/${SESSION}`)
   files[`${other}/tmp/handoff/.sessions/${SESSION}`] = 'vigilancia'
   expect((await write()).block).toBeUndefined()
+})
+
+test('un PROGRESS.md escrito en un worktree es una copia: el aviso apunta al handoff del checkout principal', async ($, on) => {
+  // Visto en una sesión de Claude Code en WSL: trabajaba en un worktree, escribió ahí tmp/handoff/<trabajo>/PROGRESS.md
+  // y el aviso «no está vinculada» le pidió crear el vínculo dentro del worktree, partiendo el handoff en dos.
+  const wt = `${ROOT}-wt`
+  const path = `${wt}/tmp/handoff/012-x/PROGRESS.md`
+  const files = bound()
+  files[path] = PENDING
+  world(on, files, { [`${wt}::rev-parse --show-toplevel`]: wt })
+  const block = (await $.classic.PostToolUse({ tool_name: 'Write', tool_input: { file_path: path }, tool_response: {},
+    tool_use_id: 't1', session_id: SESSION })).block // fmt: skip
+  expect(block).toContain(`${ROOT}/tmp/handoff/012-x/PROGRESS.md`)
+  expect(block).not.toContain(`${wt}/tmp/handoff/.sessions`)
 })
 
 test('un commit dentro de un rango A..B anotado en PROGRESS.md cuenta como anotado', async ($, on) => {
