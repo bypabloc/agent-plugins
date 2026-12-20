@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.16";
+var VERSION = "0.7.17";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -526,7 +526,8 @@ async function bindNamed(io, place, session, prompt) {
     return null;
   const base = handoffDir(place.store);
   const works = await dirs(io, base);
-  const named = [...new Set([...prompt.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map((m) => m[1]))].filter((w) => works.includes(w));
+  const own = prompt.replace(/<cross-session-message\b[\s\S]*?<\/cross-session-message>/g, "");
+  const named = [...new Set([...own.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map((m) => m[1]))].filter((w) => works.includes(w));
   if (named.length !== 1)
     return null;
   const work = named[0];
