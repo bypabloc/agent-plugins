@@ -108,7 +108,9 @@ export async function bindNamed(io: Io, place: Place, session: string, prompt: s
   if (!SAFE.test(session) || (await currentWork(io, place, session))) return null
   const base = handoffDir(place.store)
   const works = await dirs(io, base)
-  const named = [...new Set([...prompt.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map(m => m[1]!))]
+  // A peer session's message is not the user naming a work: it would bind a watcher and take the work over.
+  const own = prompt.replace(/<cross-session-message\b[\s\S]*?<\/cross-session-message>/g, '')
+  const named = [...new Set([...own.matchAll(/tmp\/handoff\/([A-Za-z0-9][A-Za-z0-9._-]*)\//g)].map(m => m[1]!))]
     .filter(w => works.includes(w)) // fmt: skip
   if (named.length !== 1) return null
   const work = named[0]!

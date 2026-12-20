@@ -70,6 +70,20 @@ test('a prompt that names the folder of an open work binds the unbound session t
   expect(io.files[link]?.trim()).toBe('lote-a')
 })
 
+test('a message from another session that names a work folder does not bind', async () => {
+  // Seen 2026-12-20: a watcher got a peer message citing tmp/handoff/<work>/NOTES.md, bound itself and took the work
+  // over; the working session was then let go by Stop as handed-off.
+  const place = { root: 'D:/w/repo', store: 'D:/w/repo', branch: 'dev' }
+  const io = disk({ 'D:/w/repo/tmp/handoff/lote-a/PROGRESS.md': 'Status: in-progress' })
+  const peer =
+    'Another Claude session sent a message:\n<cross-session-message from="uds:/x.sock" from-name="specs">\n' +
+    'Anotado en tmp/handoff/lote-a/NOTES.md.\n</cross-session-message>\n\nThis came from another Claude session.'
+  expect(await bindNamed(io, place, 's2', peer)).toBeNull()
+  expect(io.files['D:/w/repo/tmp/handoff/.sessions/s2']).toBeUndefined()
+  // The user's own words around a peer message still count
+  expect(await bindNamed(io, place, 's2', `${peer}\nsigue con tmp/handoff/lote-a/`)).toBe('lote-a')
+})
+
 test('the spec folder is found by number, also inside a batch', async () => {
   const io = disk({
     'D:/r/docs/specs/012-x/README.md': '#',
