@@ -86,6 +86,11 @@ CASES = [
     pytest.param("rm -rf {out}/x", ".", None, "block", id="sin_claude_project_dir_usa_cwd"),
     # .git: cualquier comando que la modifique pide confirmación (salvo los bloqueos deterministas); leerla no
     pytest.param("cat .git/HEAD", ".", ".", "pass", id="git_dir_lectura"),
+    pytest.param("git config --file .git/config --list | grep -vE 'token|url|extraheader'", ".", ".", "pass", id="git_config_list_sobre_git_dir"),
+    pytest.param("git config --file=.git/config --get user.name", ".", ".", "pass", id="git_config_get_sobre_git_dir"),
+    pytest.param("git config --file .git/config user.name x", ".", ".", "ask", id="git_config_escribe_en_git_dir"),
+    pytest.param("git config --file .git/config --unset user.name", ".", ".", "ask", id="git_config_unset_en_git_dir"),
+    pytest.param("git config --file .git/config --add user.name --list", ".", ".", "ask", id="git_config_add_con_list"),
     pytest.param("ls .git", ".", ".", "pass", id="git_dir_listado"),
     pytest.param("test -f .git/MERGE_HEAD && echo merge", ".", ".", "pass", id="git_dir_test_merge_head"),
     pytest.param("cp .git/config tmp/config.bak", ".", ".", "ask", id="git_dir_copia_conservadora"),
