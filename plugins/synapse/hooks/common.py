@@ -1003,8 +1003,21 @@ def _within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
+def background_job_tmp() -> str | None:
+    """Carpeta temporal que Claude Code da a una sesión en segundo plano: `$CLAUDE_JOB_DIR/tmp`.
+
+    Solo vale la forma `${CLAUDE_CONFIG_DIR:-~/.claude}/jobs/<id>/tmp`: otra ruta en la variable no amplía el alcance.
+    """
+    job = os.environ.get("CLAUDE_JOB_DIR")
+    if not job or hosts.project_dir_override() is not None:  # Codex y los demás heredan la variable del proceso padre
+        return None
+    job = os.path.realpath(job)
+    config_dir = os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude"))
+    return os.path.join(job, "tmp") if os.path.dirname(job) == os.path.join(config_dir, "jobs") else None
+
+
 def is_outside_project(path: str, cwd: str, roots: str | tuple[str, ...] | list[str], follow_last: bool = True) -> bool:
-    """True si la ruta resuelta cae fuera de todas las raíces. Excepciones: scratchpad de sesión y dispositivos.
+    """True si la ruta resuelta cae fuera de todas las raíces. Excepciones: scratchpad de sesión, `background_job_tmp` y dispositivos.
 
     follow_last=False no sigue un symlink en el último componente: `rm link` borra el enlace, no su destino.
     Una ruta con variables sin resolver ($DIR/x) no es decidible aquí: se trata como interna.
@@ -1018,6 +1031,9 @@ def is_outside_project(path: str, cwd: str, roots: str | tuple[str, ...] | list[
         real = os.path.realpath(resolved)
     else:
         real = os.path.join(os.path.realpath(os.path.dirname(resolved)), os.path.basename(resolved))
+    job_tmp = background_job_tmp()
+    if job_tmp and _within(real, job_tmp):
+        return False
     return not any(_within(real, root) for root in ([roots] if isinstance(roots, str) else roots))
 
 
