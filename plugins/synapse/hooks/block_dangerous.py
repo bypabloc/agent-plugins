@@ -782,6 +782,9 @@ GIT_READ_SUBCMDS = {
     "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "grep", "describe",
     "shortlog", "cat-file", "merge-base", "name-rev", "check-ignore", "rev-list", "whatchanged",
 }
+# `git config` consulta solo con una de estas acciones y ninguna de escritura (`--file .git/config --list`)
+GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"}
+GIT_CONFIG_WRITES = {"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "--edit", "-e"}
 FIND_ACTIONS_RE = re.compile(r"\s-(delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b")
 SED_WRITE_RE = re.compile(r"(^|[;{}\s])[wWe]\s|/[gpIiMm0-9]*[we](\s|$|;)")
 AWK_SIDE_EFFECT_RE = re.compile(r"system\s*\(|[|>]|getline")
@@ -843,7 +846,9 @@ def is_read_only(command: str, cwd: str | None = None, roots: tuple[str, ...] = 
             eff_cwd = dest[0] if dest and len(dest) == 1 else None
             continue
         if cmd == "git":
-            if _git_subcommand(tokens) not in GIT_READ_SUBCMDS:
+            sub = _git_subcommand(tokens)
+            config_read = sub == "config" and GIT_CONFIG_READS.intersection(tokens) and not GIT_CONFIG_WRITES.intersection(tokens)
+            if sub not in GIT_READ_SUBCMDS and not config_read:
                 return False
         elif cmd == "sed":
             if INPLACE_FLAG_RE.search(sc) or SED_WRITE_RE.search(" ".join(tokens[1:])):
