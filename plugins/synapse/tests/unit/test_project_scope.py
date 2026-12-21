@@ -131,6 +131,27 @@ def test_claude_memory_dir_is_part_of_the_project(repo, monkeypatch) -> None:
     assert decide(f"touch {other}/nota.md", repo, repo, monkeypatch) == "block"
 
 
+def test_background_job_tmp_is_writable(repo, monkeypatch) -> None:
+    # Una sesión en segundo plano recibe del host `$CLAUDE_JOB_DIR/tmp` como carpeta temporal (2026-12-21)
+    config = GIT_REPOS_DIR / "claude-config"
+    job = config / "jobs" / "7dbf8190"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("CLAUDE_JOB_DIR", str(job))
+    real = (
+        'mkdir -p "$CLAUDE_JOB_DIR/tmp" && timeout 1500 bun devtools/run.ts bench > "$CLAUDE_JOB_DIR/tmp/realtime.log" 2>&1; '
+        'echo "exit=$?" >> "$CLAUDE_JOB_DIR/tmp/realtime.log"'
+    )
+    assert decide(real, repo, repo, monkeypatch) == "pass"
+    assert decide(f"touch {job}/tmp/nota.txt", repo, repo, monkeypatch) == "pass"
+    # Solo su tmp/: ni el estado de la tarea, ni otra tarea, ni una salida con ..
+    assert decide(f"touch {job}/state.json", repo, repo, monkeypatch) == "block"
+    assert decide(f"touch {config}/jobs/otra/tmp/x", repo, repo, monkeypatch) == "block"
+    assert decide(f"touch {job}/tmp/../state.json", repo, repo, monkeypatch) == "block"
+    # Una variable que no apunta a las tareas del perfil no amplía el alcance
+    monkeypatch.setenv("CLAUDE_JOB_DIR", str(outside()))
+    assert decide(f"touch {outside()}/tmp/x", repo, repo, monkeypatch) == "block"
+
+
 def _expand(text: str, repo: Path) -> str:
     return text.replace("{out}", str(outside())).replace("{repo}", str(repo)).replace("{parent}", str(repo.parent))
 
