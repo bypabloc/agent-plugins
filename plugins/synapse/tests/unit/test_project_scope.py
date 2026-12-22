@@ -152,6 +152,20 @@ def test_background_job_tmp_is_writable(repo, monkeypatch) -> None:
     assert decide(f"touch {outside()}/tmp/x", repo, repo, monkeypatch) == "block"
 
 
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("cd /tmp/claude-1000/s/1/scratchpad/bundle && sed -i 's/a/b/' src/a.css", "pass"),
+        ("cd {repo} && sed -i 's/a/b/' src/app.py", "block"),
+        ("cd /tmp/claude-1000/s/1/scratchpad && sed -i 's/a/b/' {repo}/src/app.py", "block"),
+        ("cd /tmp/claude-1000/s/1/scratchpad && cd {repo} && sed -i 's/a/b/' src/app.py", "block"),
+    ],
+)
+def test_sed_inplace_follows_an_absolute_cd(repo, monkeypatch, command: str, expected: str) -> None:
+    # Visto en una sesión de Claude Code en WSL (2026-12-22): echo y cat ya seguían el cd (1.11.8), sed -i no
+    assert decide(_expand(command, repo), repo, repo, monkeypatch) == expected
+
+
 def _expand(text: str, repo: Path) -> str:
     return text.replace("{out}", str(outside())).replace("{repo}", str(repo)).replace("{parent}", str(repo.parent))
 
