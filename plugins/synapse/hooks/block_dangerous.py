@@ -1305,7 +1305,7 @@ def agent_authored_write(command: str) -> str | None:
                 return f"heredoc escrito con '{cmd}' en {', '.join(targets or paths)}. {WRITE_TOOL_HINT}"
         if cmd in {"sed", "perl", "ruby", "awk", "gawk"} and INPLACE_FLAG_RE.search(sc):
             edited = write_targets(sc) if cmd in INPLACE_EDITORS else []
-            if not _all_disposable(edited, variables):
+            if not _all_disposable(edited, variables, cwd):
                 return f"edición in-place con '{cmd}'. {EDIT_TOOL_HINT}"
     for line in kept:
         reason = _inline_write(line)
