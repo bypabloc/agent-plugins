@@ -89,6 +89,7 @@ from common import (
     is_system_tmp,
     laya_skip_reason,
     log_step,
+    paren_counts,
     parse_command_targets,
     resolve_path,
     plugin_config,
@@ -1289,7 +1290,13 @@ def agent_authored_write(command: str) -> str | None:
     shell = "\n".join(kept)
     variables: ShellVars = {}
     cwd: str | None = None
+    outer: list[tuple[str | None, ShellVars]] = []  # estado de fuera de cada subshell abierto
+    closing = 0
     for sc in extract_bash_tokens(shell):
+        for _ in range(min(closing, len(outer))):
+            cwd, variables = outer.pop()
+        opening, closing = paren_counts(sc)
+        outer += [(cwd, dict(variables)) for _ in range(opening)]
         if track_variables(sc, variables, None):
             continue
         cmd, paths = parse_command_targets(sc)
@@ -1573,7 +1580,13 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
     targets_safe_alone = True  # lo mismo, sin mirar los otros sub-comandos: ¿se aprobaría el borrado solo?
     others_ok = True  # ningun otro sub-comando escribe o ejecuta: sin eso no se puede aprobar el comando entero
     has_destructive_cmd = False
+    outer: list[tuple[str | None, str | None, ShellVars]] = []  # estado de fuera de cada subshell abierto
+    closing = 0
     for sc in extract_bash_tokens(command):
+        for _ in range(min(closing, len(outer))):
+            eff_cwd, prev_cwd, variables = outer.pop()
+        opening, closing = paren_counts(sc)
+        outer += [(eff_cwd, prev_cwd, dict(variables)) for _ in range(opening)]
         if track_variables(sc, variables, eff_cwd):
             continue
         cmd, paths = parse_command_targets(sc)
