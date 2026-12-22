@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.17'
+export const VERSION = '0.7.18'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -109,14 +109,19 @@ export function parseConfig(text: string | null): Config {
   }
 }
 
+const LABEL_LINE = new RegExp(`^(${Object.values(LABELS).join('|')})\\s*:`, 'i')
+
 /** The status lines of PROGRESS.md (bulleted or bold allowed), the missing ones left out. */
 export function progressFields(text: string): Omit<WorkStatus, 'work'> {
   const found: Partial<Record<Key | 'reason' | 'phase_note', string>> = {}
   for (const [key, label] of Object.entries(LABELS) as [Key, string][]) {
     // An indented line that is not a bullet continues the value: an agent wraps a long line to stay under LINE_MAX.
-    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, 'im')
+    // It also wraps without indentation: then only a line that opens in lowercase or «(» continues it (2026-12-22).
+    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)[ \\t\\r]*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, 'im')
     const match = pattern.exec(text)
-    const value = match && `${match[1]}${match[2]}`.replace(/\s+/g, ' ').replace(/^[*\s]+|[*\s]+$/g, '')
+    const rest = match ? text.slice(match.index + match[0].length).split('\n').slice(1) : []
+    const end = rest.findIndex(line => !/^[a-záéíóúñü(«]/.test(line) || LABEL_LINE.test(line))
+    const value = match && [match[1]! + match[2]!, ...rest.slice(0, end < 0 ? rest.length : end)].join(' ').replace(/\s+/g, ' ').replace(/^[*\s]+|[*\s]+$/g, '')
     if (value) found[key] = value
   }
   const status = /^(in-progress|done|blocked)\b[\s—–:-]*(.*)$/i.exec(found.status ?? '')

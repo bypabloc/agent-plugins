@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.17";
+var VERSION = "0.7.18";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -184,12 +184,16 @@ function parseConfig(text) {
     progressMaxLines: typeof raw.progressMaxLines === "number" && Number.isInteger(raw.progressMaxLines) && raw.progressMaxLines >= 20 ? raw.progressMaxLines : PROGRESS_MAX_LINES
   };
 }
+var LABEL_LINE = new RegExp(`^(${Object.values(LABELS).join("|")})\\s*:`, "i");
 function progressFields(text) {
   const found = {};
   for (const [key, label] of Object.entries(LABELS)) {
-    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)\\s*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, "im");
+    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)[ \\t\\r]*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, "im");
     const match = pattern.exec(text);
-    const value = match && `${match[1]}${match[2]}`.replace(/\s+/g, " ").replace(/^[*\s]+|[*\s]+$/g, "");
+    const rest = match ? text.slice(match.index + match[0].length).split(`
+`).slice(1) : [];
+    const end = rest.findIndex((line) => !/^[a-záéíóúñü(«]/.test(line) || LABEL_LINE.test(line));
+    const value = match && [match[1] + match[2], ...rest.slice(0, end < 0 ? rest.length : end)].join(" ").replace(/\s+/g, " ").replace(/^[*\s]+|[*\s]+$/g, "");
     if (value)
       found[key] = value;
   }
