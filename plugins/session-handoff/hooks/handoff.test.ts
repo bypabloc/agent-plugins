@@ -398,6 +398,26 @@ test('el aviso de escritura sin vínculo nombra el trabajo y el archivo del vín
   expect(told).toContain('/r/tmp/handoff/.sessions/s1')
 })
 
+test('a status line wrapped without indentation keeps its continuation too (seen 2026-12-22: Next step ended in «se»)', () => {
+  const progress =
+    'Status: in-progress\nPhase: implementation\n' +
+    'Current: ciclo C7 (pantalla de sucursales). C6 y el hallazgo 1 hechos y en verde, sin commit\n(485 unit de client; lint y tipos).\n' +
+    'Next step: C7 desde el plan. La integración nueva (editor en el almacén) se\ncorre en el stack junto con la del fix: reconstruir antes.\n' +
+    'C7, decisiones: una casilla por persona.\n'
+  const fields = progressFields(progress)
+  expect(fields.current).toBe(
+    'ciclo C7 (pantalla de sucursales). C6 y el hallazgo 1 hechos y en verde, sin commit (485 unit de client; lint y tipos).',
+  )
+  expect(fields.next_step).toBe(
+    'C7 desde el plan. La integración nueva (editor en el almacén) se corre en el stack junto con la del fix: reconstruir antes.',
+  )
+  expect(tooLong(fields)).toEqual(['Next step'])
+  // Another label, a heading or a paragraph after a blank line is not a continuation.
+  expect(progressFields('Current: x\nnext step: y\n').current).toBe('x')
+  expect(progressFields('Next step: x\n\nnotas sueltas').next_step).toBe('x')
+  expect(progressFields('Next step: x\n## detalle').next_step).toBe('x')
+})
+
 test('a status line wrapped onto an indented line keeps its continuation (seen 2026-12-20: Stop quoted «… y»)', () => {
   const progress =
     'Status: in-progress\nPhase: implementation\nNext step: confirmar el DOMAIN del stack de test (sin valores) y\n' +
