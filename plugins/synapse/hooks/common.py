@@ -869,6 +869,16 @@ def extract_bash_tokens(command: str) -> list[str]:
     return parts
 
 
+def paren_counts(subcmd: str) -> tuple[int, int]:
+    """Paréntesis que abre y cierra un sub-comando fuera de comillas: `(cd x` da (1, 0) y `rm y)` da (0, 1).
+
+    Quien sigue el `cd` y las variables guarda su estado en cada apertura y lo restaura en cada cierre: lo que pasa
+    dentro de `(…)` o `$(…)` no cambia el directorio ni las variables de fuera.
+    """
+    bare = re.sub(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"", "", subcmd, flags=re.S)
+    return bare.count("("), bare.count(")")
+
+
 def parse_command_targets(subcmd: str) -> tuple[str, list[str]]:
     """Obtiene el nombre del comando base y sus argumentos de ruta."""
     try:

@@ -166,6 +166,32 @@ def test_sed_inplace_follows_an_absolute_cd(repo, monkeypatch, command: str, exp
     assert decide(_expand(command, repo), repo, repo, monkeypatch) == expected
 
 
+SCRATCH = "/tmp/claude-1000/s/1/scratchpad"
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (f"(cd {SCRATCH} && ls); rm -rf nuevo", "ask"),
+        (f"(cd {SCRATCH}); rm -rf nuevo", "ask"),
+        (f"x=$(cd {SCRATCH} && pwd); rm -rf nuevo", "ask"),
+        (f"d=nuevo; (d={SCRATCH}/a; ls); rm -rf $d", "ask"),
+        (f"(cd {SCRATCH} && ls); sed -i 's/a/b/' src/app.py", "block"),
+        (f"(cd {SCRATCH} && ls); echo x > src/app.py", "block"),
+        # Dentro del subshell el cd sigue valiendo, y el de fuera se conserva
+        (f"(cd {SCRATCH} && rm -rf a)", "allow"),
+        (f"cd {SCRATCH} && (cd /etc && ls); rm -rf a", "allow"),
+        (f"(cd {SCRATCH} && echo 'a)' && rm -rf a)", "allow"),
+    ],
+)
+def test_subshell_cd_does_not_leak(repo, monkeypatch, command: str, expected: str) -> None:
+    # Hallado al vigilar una sesión de Claude Code (2026-12-22): el cd de (…) se quedaba y el borrado del proyecto
+    # se aprobaba solo, como si ocurriera en el scratchpad
+    (repo / "nuevo").mkdir(exist_ok=True)  # sin commit: git no lo recupera
+    (repo / "nuevo" / "app.py").write_text("x = 1\n")
+    assert decide(command, repo, repo, monkeypatch) == expected
+
+
 def _expand(text: str, repo: Path) -> str:
     return text.replace("{out}", str(outside())).replace("{repo}", str(repo)).replace("{parent}", str(repo.parent))
 
