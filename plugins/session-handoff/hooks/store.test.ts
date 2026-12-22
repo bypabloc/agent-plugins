@@ -84,6 +84,19 @@ test('a message from another session that names a work folder does not bind', as
   expect(await bindNamed(io, place, 's2', `${peer}\nsigue con tmp/handoff/lote-a/`)).toBe('lote-a')
 })
 
+test('the report of a subagent that names a work folder does not bind', async () => {
+  // Seen 2026-12-22: the task-notification of a watcher's subagent cited tmp/handoff/<work>/REVIEW.md; the watcher
+  // was bound, pushed by Stop six times, and its newer link took the work over.
+  const place = { root: 'D:/w/repo', store: 'D:/w/repo', branch: 'dev' }
+  const io = disk({ 'D:/w/repo/tmp/handoff/lote-a/PROGRESS.md': 'Status: in-progress' })
+  const report =
+    '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Cierre" finished</summary>\n' +
+    '<result>No se leyó `tmp/handoff/lote-a/REVIEW.md`.</result>\n</task-notification>'
+  expect(await bindNamed(io, place, 's3', report)).toBeNull()
+  expect(io.files['D:/w/repo/tmp/handoff/.sessions/s3']).toBeUndefined()
+  expect(await bindNamed(io, place, 's3', `${report}\nsigue con tmp/handoff/lote-a/`)).toBe('lote-a')
+})
+
 test('the spec folder is found by number, also inside a batch', async () => {
   const io = disk({
     'D:/r/docs/specs/012-x/README.md': '#',
