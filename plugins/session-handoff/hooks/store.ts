@@ -195,13 +195,14 @@ export async function logEvent(io: Io, store: string, event: Record<string, unkn
 
 /**
  * The hashes PROGRESS.md still lacks, counting a range `A..B` written in it as noting every commit git lists in it
- * (the commit reminder asks for one line per group with its range).
+ * (the commit reminder asks for one line per group with its range). A hash that a rebase left out of every ref and
+ * worktree HEAD is not asked for (2026-12-23); when git cannot tell (an unknown hash), it still is.
  */
 export async function unnoted(io: Io, root: string, hashes: string[], progress: string): Promise<string[]> {
   const missing = [...new Set(hashes.filter(Boolean))].filter(h => !progress.includes(h))
   const ranges = [...progress.matchAll(/\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b/g)]
-  if (!missing.length || !ranges.length) return missing
-  const listed: string[] = []
+  if (!missing.length) return missing
+  const listed = (await io.git(root, ['rev-list', ...missing, '--not', '--all'])).split(/\s+/).filter(Boolean)
   for (const [, from, to] of ranges) listed.push(...(await io.git(root, ['rev-list', `${from}..${to}`])).split(/\s+/).filter(Boolean))
   return missing.filter(h => !listed.some(full => full.startsWith(h) || h.startsWith(full)))
 }
