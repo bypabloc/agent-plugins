@@ -71,6 +71,41 @@ def repos(monkeypatch):
     return {"main": main, "wt": wt}
 
 
+def _copy_in_tmp(root, name: str) -> None:
+    """Una copia del árbol en tmp/ (git archive | tar -x), con sus reglas, su .claude y sus hooks, sin .git."""
+    copy = root / "tmp" / name
+    for rel in ("AGENTS.md", ".claude/settings.json", ".git-hooks/pre-commit", "src/app.ts"):
+        (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+        (copy / rel).write_text("x\n")
+
+
+@pytest.mark.parametrize("where", ["main", "wt"])
+def test_una_copia_del_repo_en_tmp_se_borra_sin_preguntar(repos, where) -> None:
+    # Traza real (WSL, 2026-12-23): un revisor extrajo el árbol en tmp/ para sus e2e y se quedó esperando al borrarlo.
+    root = repos[where]
+    _copy_in_tmp(root, "copia-c104")
+    assert decide(f"rm -rf '{root}/tmp/copia-c104'", root) == "allow"
+    assert decide("rm -rf tmp/copia-c104/.git-hooks tmp/copia-c104/AGENTS.md", root) == "allow"
+
+
+@pytest.mark.parametrize("extra", [".git/HEAD", ".env.local", "tmp/handoff/trabajo/PROGRESS.md"])
+def test_una_copia_en_tmp_con_git_credenciales_o_handoff_sigue_preguntando(repos, extra) -> None:
+    root = repos["main"]
+    _copy_in_tmp(root, "copia")
+    (root / "tmp/copia" / extra).parent.mkdir(parents=True, exist_ok=True)
+    (root / "tmp/copia" / extra).write_text("Status: in-progress\n")
+    assert decide("rm -rf tmp/copia", root) == "ask"
+
+
+def test_las_reglas_fuera_de_un_tmp_de_repo_siguen_preguntando(repos) -> None:
+    # `.claude/tmp/` no es el tmp/ de la raíz de un checkout
+    root = repos["main"]
+    (root / ".claude/tmp/x").mkdir(parents=True)
+    (root / ".claude/tmp/x/AGENTS.md").write_text("x\n")
+    assert decide("rm -rf .claude/tmp/x", root) == "ask"
+    assert decide("rm -rf AGENTS.md .claude", root) == "ask"
+
+
 def decide(command: str, cwd) -> str:
     result = run_in_process(
         "block_dangerous", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
