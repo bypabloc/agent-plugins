@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.19";
+var VERSION = "0.7.20";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -603,9 +603,9 @@ async function logEvent(io, store, event) {
 async function unnoted(io, root, hashes, progress) {
   const missing = [...new Set(hashes.filter(Boolean))].filter((h) => !progress.includes(h));
   const ranges = [...progress.matchAll(/\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b/g)];
-  if (!missing.length || !ranges.length)
+  if (!missing.length)
     return missing;
-  const listed = [];
+  const listed = (await io.git(root, ["rev-list", ...missing, "--not", "--all"])).split(/\s+/).filter(Boolean);
   for (const [, from, to] of ranges)
     listed.push(...(await io.git(root, ["rev-list", `${from}..${to}`])).split(/\s+/).filter(Boolean));
   return missing.filter((h) => !listed.some((full) => full.startsWith(h) || h.startsWith(full)));
