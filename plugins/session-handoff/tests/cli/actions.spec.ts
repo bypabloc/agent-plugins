@@ -137,6 +137,20 @@ describe('commits, prompt and PROGRESS.md', () => {
     expect(text).not.toContain('6c18c10')
   })
 
+  test('a commit that a rebase left out of every ref stops being asked for', async () => {
+    // Traza real (WSL, 2026-12-23): un fixup (0eeb799) fundido con autosquash; el aviso seguía pidiendo 0eeb799.
+    const git: Record<string, string> = {}
+    const io = memoryIo(boundWorld(), git)
+    const commit = (sha: string) =>
+      actions.postTool({ ...ctx(io), event: { tool: 'shell', command: 'git commit -m x', output: `[feat ${sha}] x` } })
+    expect(await commit('0eeb799')).toContain('0eeb799')
+    git['rev-list 0eeb799 3952050 --not --all'] = '0eeb79900c1d5f0b3a2e4d6c8b7a9f1e2d3c4b5a'
+    const text = await commit('3952050')
+    expect(text).toContain('3952050')
+    expect(text).not.toContain('0eeb799')
+    expect(await actions.prompt(ctx(io))).not.toContain('0eeb799')
+  })
+
   test('a commit that failed in a worktree fresh from origin/dev does not ask for the PR merge GitHub made', async () => {
     // Traza real (WSL, 2026-12-03): salida redirigida, EXIT=1, HEAD = merge del PR de hace 4 min.
     const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': '8284ad6 1700000000 noreply@github.com 87a5694 c95c85c' })
