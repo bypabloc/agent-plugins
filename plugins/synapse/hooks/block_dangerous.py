@@ -1430,20 +1430,31 @@ WALK_LIMIT = 20000  # mas entradas que esto: se pide confirmacion en vez de revi
 GLOB_CHARS_RE = re.compile(r"[*?\[]")
 
 
+def _in_checkout_tmp(norm: str) -> bool:
+    """Algo dentro del `tmp/` de la raiz de un checkout (el primer `tmp/` de la ruta, junto a un `.git`)."""
+    root, sep, rest = norm.partition("/tmp/")
+    return bool(root and sep and rest) and os.path.lexists(root + "/.git")
+
+
 def _unrecoverable_path(path: str) -> str | None:
     """Motivo por el que borrar esta ruta no tiene vuelta atras; None si no es de ese tipo."""
     norm = path.replace("\\", "/")
     parts = [p.lower() for p in norm.split("/") if p]
-    if any(p in GIT_META_NAMES for p in parts):
+    if ".git" in parts:
         return "el repositorio git o sus hooks"
     if HANDOFF_STATE_RE.search(norm.lower()) and not _closed_handoff(norm):
         return "el estado de session-handoff"
+    if CREDENTIAL_FILE_RE.search(norm) or is_env_file(norm):
+        return "credenciales o variables de entorno"
+    # Reglas, configuracion y hooks dentro de tmp/ son los de una copia del arbol, no los del proyecto (2026-12-23)
+    if _in_checkout_tmp(norm):
+        return None
+    if any(p in GIT_META_NAMES for p in parts):
+        return "el repositorio git o sus hooks"
     if parts and parts[-1] in INSTRUCTION_FILE_NAMES:
         return "las instrucciones del agente"
     if any(pat in norm + "/" for pat in CONFIG_PATH_PATTERNS):
         return "la configuracion o las reglas de un agente o IDE"
-    if CREDENTIAL_FILE_RE.search(norm) or is_env_file(norm):
-        return "credenciales o variables de entorno"
     return None
 
 
