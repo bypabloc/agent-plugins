@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.22";
+var VERSION = "0.7.23";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -184,11 +184,12 @@ function parseConfig(text) {
     progressMaxLines: typeof raw.progressMaxLines === "number" && Number.isInteger(raw.progressMaxLines) && raw.progressMaxLines >= 20 ? raw.progressMaxLines : PROGRESS_MAX_LINES
   };
 }
-var LABEL_LINE = new RegExp(`^(${Object.values(LABELS).join("|")})\\s*:`, "i");
+var NOTE = "(?:\\s*\\([^)\\n]*\\))?";
+var LABEL_LINE = new RegExp(`^(${Object.values(LABELS).join("|")})${NOTE}\\s*:`, "i");
 function progressFields(text) {
   const found = {};
   for (const [key, label] of Object.entries(LABELS)) {
-    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:\\**\\s*(.+?)[ \\t\\r]*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, "im");
+    const pattern = new RegExp(`^[\\s>*\\-]*\\**${label}\\**${NOTE}\\s*:\\**\\s*(.+?)[ \\t\\r]*$((?:\\n[ \\t]+(?![-*+]\\s|\\d+[.)]\\s)\\S.*)*)`, "im");
     const match = pattern.exec(text);
     const rest = match ? text.slice(match.index + match[0].length).split(`
 `).slice(1) : [];
@@ -320,13 +321,13 @@ function unboundMessage(session, base, source, works, c, writeTools) {
 `);
 }
 function badPhaseText(progress) {
-  const value = /^[\s>*-]*\**Phase\**\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1];
+  const value = /^[\s>*-]*\**Phase\**(?:\s*\([^)\n]*\))?\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1];
   if (!value || progressFields(progress).phase)
     return null;
   return `[session-handoff] \`Phase: ${value.slice(0, 60)}\` no es una fase: empieza la línea con ${PHASES.join(", ")} ` + "(una nota puede ir después). Sin una fase válida, Stop no reconoce external-wait.";
 }
 function badStatusText(progress) {
-  const value = /^[\s>*-]*\**Status\**\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1];
+  const value = /^[\s>*-]*\**Status\**(?:\s*\([^)\n]*\))?\s*:\**\s*(.+?)\s*$/im.exec(progress)?.[1];
   if (!value || progressFields(progress).status)
     return null;
   return `[session-handoff] \`Status: ${value.slice(0, 60)}\` no es un estado: empieza la línea con in-progress, done o blocked ` + "(el motivo o la nota van después). Sin un estado válido, el plugin no sabe si el trabajo sigue, terminó o espera.";
@@ -344,7 +345,7 @@ function unboundWriteText(work, base, session, writeTools) {
 function gapsText(progress) {
   if (progressFields(progress).status === "done")
     return null;
-  const gaps = SINGLE.filter((label) => !new RegExp(`^[\\s>*\\-]*\\**${label}\\**\\s*:`, "im").test(progress));
+  const gaps = SINGLE.filter((label) => !new RegExp(`^[\\s>*\\-]*\\**${label}\\**${NOTE}\\s*:`, "im").test(progress));
   if (!gaps.length)
     return null;
   return `[session-handoff] PROGRESS.md no tiene ${gaps.map((g) => `\`${g}:\``).join(", ")}: el plugin lee líneas «Etiqueta: valor» ` + "arriba del archivo (un título ## no cuenta). Sin Next step, Stop deja terminar el turno con trabajo pendiente. " + "Agrégalas arriba, una por línea; el detalle puede seguir debajo.";
