@@ -367,6 +367,16 @@ test('editar solo el cuerpo de PROGRESS.md no reinicia el reloj de las líneas d
   expect(staleCheck(body.state, `${PENDING}\n## Hecho\n\n- CI en verde.\n`, STALE_MS).nudge).toBe(true)
 })
 
+test('una etiqueta con una nota entre paréntesis se lee y se mide igual', () => {
+  // Seen 2026-12-24: `Current (sin commit, worktree x): …` hid the field, and its long line drew no warning.
+  const long = 'servidor hecho, '.repeat(10)
+  const text = `Status: in-progress\nPhase: verification\nCurrent (sin commit, worktree 57-x): ${long}\nNext step (tras el e2e): commit F5\n`
+  const fields = progressFields(text)
+  expect(fields.current).toBe(long.trim())
+  expect(fields.next_step).toBe('commit F5')
+  expect(tooLong(fields)).toEqual(['Current'])
+})
+
 test('una espera, un bloqueo o un trabajo terminado no piden ponerse al día', () => {
   for (const text of ['Status: in-progress\nPhase: external-wait (CI)\nNext step: x\n', 'Status: done\n',
     'Status: blocked — cost: x\nNext step: x\n']) {
