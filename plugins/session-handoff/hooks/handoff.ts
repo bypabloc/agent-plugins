@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.21'
+export const VERSION = '0.7.22'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -628,8 +628,8 @@ export function pendingText(work: string, hashes: string[]): string | null {
 }
 
 /**
- * PROGRESS.md as the session last saw it while working: a hash of its text, since when it stands still and when the
- * plugin last nudged. A session that works on for long without a commit never hears the commit reminder, and a
+ * PROGRESS.md as the session last saw it while working: a hash of its status lines (the body may move while they
+ * grow old, seen 2026-12-24), since when they stand still and when the plugin last nudged. A session that works on for long without a commit never hears the commit reminder, and a
  * compaction then reinjects a stale state (seen 2026-12-06: 2 h 37 min, 50 files changed, PROGRESS.md untouched).
  */
 export type StaleState = { hash: string; since: number; nudgedAt?: number }
@@ -645,9 +645,9 @@ const textHash = (text: string): string => {
 
 /** Whether to nudge now, and the state to keep. A wait, a block or a finished work never asks. */
 export function staleCheck(prev: StaleState | null, progress: string, now: number): { state: StaleState; nudge: boolean } {
-  const hash = textHash(progress)
-  if (!prev || prev.hash !== hash) return { state: { hash, since: now }, nudge: false }
   const fields = progressFields(progress)
+  const hash = textHash(JSON.stringify(fields))
+  if (!prev || prev.hash !== hash) return { state: { hash, since: now }, nudge: false }
   const resting = fields.status === 'done' || fields.status === 'blocked' || fields.phase === 'external-wait'
   if (resting || now - prev.since < STALE_MS) return { state: prev, nudge: false }
   if (prev.nudgedAt !== undefined && now - prev.nudgedAt < STALE_MS) return { state: prev, nudge: false }
@@ -656,8 +656,8 @@ export function staleCheck(prev: StaleState | null, progress: string, now: numbe
 
 export function staleText(work: string, minutes: number): string {
   return (
-    `[session-handoff] PROGRESS.md de ${work} no cambia desde hace ${minutes} min mientras sigues trabajando. ` +
-    'Ponlo al día ahora (Current, Remaining y Next step) y, si hay un grupo listo, haz commit y anota su hash: una ' +
+    `[session-handoff] El estado de PROGRESS.md de ${work} no cambia desde hace ${minutes} min mientras sigues trabajando. ` +
+    'Ponlo al día ahora (Current, Remaining y Next step; una nota en el cuerpo no basta) y, si hay un grupo listo, haz commit y anota su hash: una ' +
     'compactación reinyecta lo que dice el disco, no lo que hiciste desde entonces.'
   )
 }
