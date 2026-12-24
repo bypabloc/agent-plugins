@@ -96,6 +96,12 @@ CASES = [
     pytest.param("cp .git/config tmp/config.bak", ".", ".", "ask", id="git_dir_copia_conservadora"),
     pytest.param("cp tmp/x .git/config", ".", ".", "ask", id="git_dir_copia_hacia_git"),
     pytest.param("chmod +x .git/hooks/pre-commit", ".", ".", "ask", id="git_dir_chmod"),
+    # /doctor de Claude Code consulta el historial con GIT_DIR=./.git delante: 48 confirmaciones seguidas (2026-12-23)
+    pytest.param("GIT_DIR=./.git GIT_WORK_TREE=. GIT_INDEX_FILE=/dev/null GIT_NO_LAZY_FETCH=1 git --no-pager -c core.fsmonitor= "
+                 "log --format='%h %ad %s' --date=short -- AGENTS.md 2>/dev/null | head -5", ".", ".", "pass", id="git_dir_en_entorno_log"),
+    pytest.param("GIT_DIR=./.git git commit -m x", ".", ".", "ask", id="git_dir_en_entorno_commit"),
+    pytest.param("GIT_DIR=./.git GIT_EXTERNAL_DIFF=./x.sh git diff", ".", ".", "ask", id="git_dir_en_entorno_ejecuta"),
+    pytest.param("GIT_DIR=../otro/.git git log", ".", ".", "ask", id="git_dir_en_entorno_de_otro_repo"),
     pytest.param("rm -rf .git", ".", ".", "ask", id="git_dir_borrado"),
     pytest.param('d=.git; rm -rf "$d"', ".", ".", "ask", id="git_dir_por_variable"),
     pytest.param("cd client && cat ../.git/config", ".", ".", "pass", id="git_dir_relativo"),
