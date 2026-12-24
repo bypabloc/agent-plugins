@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.20";
+var VERSION = "0.7.21";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -400,13 +400,17 @@ function stopDecision(progress, previous, work, c, now = Date.now()) {
 }
 var withoutHeredocs = (command) => command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, (_m, _q, _tag, rest) => `<<H${rest}`);
 var maskQuotes = (code) => code.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (m) => m[0] + " ".repeat(m.length - 2) + m[m.length - 1]);
-var COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g;
+var COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*(?:(?:nohup|time|flock(?:\s+-\w+(?:\s+\d+)?)*\s+(?:'[^']*'|"[^"]*"|\S+))\s+)*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g;
 function unwrapShells(command) {
   return command.replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+'([^']*)'/g, (_, lead, inner) => lead + inner).replace(/(^|[\s;&|(])(?:bash|sh|zsh)\s+-[a-z]*c[a-z]*\s+"((?:[^"\\]|\\.)*)"/g, (_, lead, inner) => lead + inner.replace(/\\(["\\$`])/g, "$1"));
 }
 function isCommit(command) {
   const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL);
   return [...calls].some((m) => !/--help|--dry-run/.test(m[1] ?? ""));
+}
+function isBackgroundCommit(command) {
+  const code = maskQuotes(withoutHeredocs(unwrapShells(command))).replace(/\d*>&\d|&>/g, " ");
+  return [...code.matchAll(COMMIT_CALL)].some((m) => /^&(?!&)/.test(code.slice(m.index + m[0].length)));
 }
 function isAmend(command) {
   const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL);
@@ -788,7 +792,7 @@ async function afterTool(c, h) {
     if (!work || !isCommit(c.event.command))
       return null;
     const dir = commitDir(c.event.command, c.cwd);
-    const sha = commitHash(c.event.output) ?? freshCommit(await c.io.git(dir, ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now());
+    const sha = commitHash(c.event.output) ?? (isBackgroundCommit(c.event.command) ? null : freshCommit(await c.io.git(dir, ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now()));
     if (isAmend(c.event.command))
       h.state.pendingCommits = withoutReplaced(h.state.pendingCommits, await c.io.git(dir, REPLACED_FORMAT));
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []));

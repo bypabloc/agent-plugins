@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, strayCopyText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isCommit, longText,
+import { askDeniedText, strayCopyText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isBackgroundCommit, isCommit, longText,
   pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
@@ -221,7 +221,7 @@ async function afterCommit<R extends { block?: string }>(
   if (typeof command === 'string') await recordTests($, command, [stdout, response?.stderr])
   if (result.block || typeof command !== 'string' || !isCommit(command)) return result
   const cwd = e.cwd || (await $.session.cwd())
-  if ((e.tool_input as { run_in_background?: unknown }).run_in_background === true) {
+  if ((e.tool_input as { run_in_background?: unknown }).run_in_background === true || isBackgroundCommit(command)) {
     // `git log -1` now would name the HEAD before the commit: the next hook reads what it made.
     const dir = commitDir(command, cwd)
     const base = await ioOf($).git(dir, ['rev-parse', 'HEAD'])
