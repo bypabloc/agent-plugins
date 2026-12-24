@@ -783,6 +783,8 @@ GIT_READ_SUBCMDS = {
     "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "grep", "describe",
     "shortlog", "cat-file", "merge-base", "name-rev", "check-ignore", "rev-list", "whatchanged",
 }
+# Variables que solo dicen dónde está el repo (GIT_DIR=./.git git log); otras, como GIT_EXTERNAL_DIFF, ejecutan programas
+GIT_LOCATION_VARS = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_LAZY_FETCH"}
 # `git config` consulta solo con una de estas acciones y ninguna de escritura (`--file .git/config --list`)
 GIT_CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"}
 GIT_CONFIG_WRITES = {"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "--edit", "-e"}
@@ -847,6 +849,9 @@ def is_read_only(command: str, cwd: str | None = None, roots: tuple[str, ...] = 
             eff_cwd = dest[0] if dest and len(dest) == 1 else None
             continue
         if cmd == "git":
+            while (env := ASSIGN_RE.match(tokens[0])) and env[1] in GIT_LOCATION_VARS \
+                    and _reads_inside([env[2]], eff_cwd, roots):
+                tokens = tokens[1:]
             sub = _git_subcommand(tokens)
             config_read = sub == "config" and GIT_CONFIG_READS.intersection(tokens) and not GIT_CONFIG_WRITES.intersection(tokens)
             if sub not in GIT_READ_SUBCMDS and not config_read:
