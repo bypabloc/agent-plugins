@@ -131,7 +131,7 @@ def decide(command: str, cwd) -> str:
         pytest.param("rm -rf .git", "wt", "ask", id="git_del_worktree"),
         pytest.param("rm -rf .", "wt", "ask", id="raiz_del_worktree"),
         pytest.param("rm -rf tests/e2e/generados-x", "main", "ask", id="repo_principal_no_es_worktree"),
-        pytest.param("make build && rm -rf tests/e2e/generados-x", "wt", "ask", id="otro_subcomando_no_trivial"),
+        pytest.param("make build && rm -rf tests/e2e/generados-x", "wt", "block", id="otro_subcomando_no_trivial"),
         pytest.param("rm -rf ../../outside", "wt", "block", id="fuera_del_proyecto"),
         pytest.param("rm -rf tests/e2e/generados-x && rm -rf tmp/handoff/trabajo", "wt", "ask", id="mezcla_con_handoff"),
         pytest.param("rm -rf tmp/handoff/cerrado", "main", "allow", id="handoff_cerrado"),
@@ -155,12 +155,16 @@ def test_borrado_en_worktree(repos, command: str, lugar: str, expected: str) -> 
     ],
 )
 def test_borrado_encadenado_explica_que_se_separe(repos, command: str) -> None:
-    """Visto en un proyecto con Claude Code en WSL: un rm del temporal que el mismo comando copió pedía confirmación
-    diciendo «archivos permanentes». Solo se aprobaría: el texto debe decir por qué pregunta y cómo seguir."""
+    """Un ask lo lee el usuario y no el agente: una sesión quedó detenida más de 30 minutos por un rm recuperable
+    encadenado con sus pruebas (2026-12-24). El block le dice al agente que lo separe, y separado se aprueba."""
     result = run_in_process(
         "block_dangerous", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repos["wt"])}
     )
-    assert result.decision == "ask"
-    reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "en su propio comando" in reason
-    assert "archivos permanentes" not in reason
+    assert result.exit_code == 2
+    assert "en su propio comando" in result.stderr
+    assert "archivos permanentes" not in result.stderr
+
+
+def test_borrado_encadenado_con_algo_sin_vuelta_atras_sigue_preguntando(repos) -> None:
+    assert decide("make build && rm -rf tmp/handoff/trabajo", repos["wt"]) == "ask"
+    assert decide("make build && rm -f .env.local", repos["wt"]) == "ask"

@@ -1748,13 +1748,13 @@ def evaluate_command_safety(command: str, cwd: str) -> None:
                 targets, "structure.worktree_delete", evidence={"targets": destructive_targets, "paths": wt_paths})
 
     # 5. Borrado que se aprobaría solo, encadenado con pasos que escriben o ejecutan: un allow los aprobaría de rebote.
-    #    Se pregunta igual, pero el texto dice la razón real y cómo seguir sin preguntar.
+    #    Se bloquea, no se pregunta: un ask lo lee el usuario y deja detenido al agente, que es quien puede separarlo.
     if (has_destructive_cmd and destructive_targets and not others_ok and not protected_targets
             and (targets_safe_alone or _worktree_delete_ok(wt_paths, cwd))):
-        _decide("ask", f"El borrado de {targets} se aprobaría solo, pero va en el mismo comando que otros pasos que escriben o "
-                "ejecutan, y Synapse no puede aprobarlos de rebote. Corre el borrado en su propio comando (sin cp, python "
-                "ni otros pasos) y pasa sin preguntar.", targets, "structure.permanent_delete",
-                evidence={"targets": destructive_targets, "chained": True})
+        _block(f"El borrado de {targets} se aprobaría solo, pero va en el mismo comando que otros pasos que escriben o "
+               "ejecutan, y Synapse no puede aprobarlos de rebote. No se ejecutó nada: corre el borrado en su propio comando "
+               "(sin cp, python ni otros pasos) y los demás pasos en otro.", targets, "structure.permanent_delete",
+               {"targets": destructive_targets, "chained": True})
 
     # 5b. Borrado de archivos permanentes: la confirmación es segura, Laya no cambiaría la decisión
     if has_destructive_cmd and (not all_targets_disposable or protected_targets):
