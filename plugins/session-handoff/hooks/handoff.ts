@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.20'
+export const VERSION = '0.7.21'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -505,7 +505,8 @@ const maskQuotes = (code: string): string =>
   code.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, m =>m[0] + ' '.repeat(m.length - 2) + m[m.length - 1])
 
 // A `-C` or `-c` value may be quoted: maskQuotes blanks it to spaces, so `\S+` alone missed `git -C '<dir>' commit` (2026-12-05).
-const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
+// `nohup`, `time` or `flock <lock>` before git still make the commit (2026-12-24).
+const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*(?:(?:nohup|time|flock(?:\s+-\w+(?:\s+\d+)?)*\s+(?:'[^']*'|"[^"]*"|\S+))\s+)*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
 
 /** Whether a Bash command makes a commit (not `git commit --help`, nor a text or a heredoc that names it). */
 /**
@@ -522,6 +523,13 @@ export function unwrapShells(command: string): string {
 export function isCommit(command: string): boolean {
   const calls = maskQuotes(withoutHeredocs(unwrapShells(command))).matchAll(COMMIT_CALL)
   return [...calls].some(m => !/--help|--dry-run/.test(m[1] ?? ''))
+}
+
+/** A `git commit … &`: it lands after the command returns, like one with run_in_background (2026-12-24). */
+export function isBackgroundCommit(command: string): boolean {
+  // Redirections out first: the & of `2>&1` or `&>` sends nothing to the background.
+  const code = maskQuotes(withoutHeredocs(unwrapShells(command))).replace(/\d*>&\d|&>/g, ' ')
+  return [...code.matchAll(COMMIT_CALL)].some(m => /^&(?!&)/.test(code.slice(m.index + m[0].length)))
 }
 
 /** A `git commit --amend`: the commit it makes replaces HEAD, whose hash must stop being asked for (2026-12-04). */

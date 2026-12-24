@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { badStatusText, BATCH_TEXT, gapsText, unboundWriteText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
+import { badStatusText, BATCH_TEXT, isBackgroundCommit, gapsText, unboundWriteText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
   progressFields, PROGRESS_MAX_LINES, sizeText, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
@@ -292,6 +292,23 @@ test('un git -C con la ruta entre comillas también es un commit', () => {
   expect(isCommit(double)).toBe(true)
   expect(commitDir(single, '/cwd').replace(/\\/g, '/')).toMatch(/\/x$/)
   expect(isCommit("git -C '/w/x' log -1")).toBe(false)
+})
+
+test('un commit con nohup, time o flock delante también es un commit, y con & final corre en segundo plano', () => {
+  // Trazas reales (WSL, 2026-12-24): el commit salió con nohup y & porque el pre-commit tarda; otra sesión lo hace con flock.
+  const nohup = "git add a.ts && nohup git commit -F - > tmp/c.log 2>&1 <<'EOF' &\nfix: x\n\n- y\nEOF\necho \"pid=$!\""
+  const flock = "cd '/home/x/wt' && git add -A && flock '/w/main/tmp/cola.lock' git commit -F tmp/m.txt > tmp/c.log 2>&1; echo $?"
+  expect(isCommit(nohup)).toBe(true)
+  expect(isBackgroundCommit(nohup)).toBe(true)
+  expect(isCommit(flock)).toBe(true)
+  expect(commitDir(flock, '/home/main')).toBe('/home/x/wt')
+  expect(isBackgroundCommit(flock)).toBe(false)
+  expect(isCommit('time git commit -m x')).toBe(true)
+  expect(isCommit('flock -w 600 /w/l git commit -m x')).toBe(true)
+  expect(isCommit('nohup git push')).toBe(false)
+  expect(isBackgroundCommit('git commit -m "a & b" && git push')).toBe(false)
+  expect(isBackgroundCommit('git commit -m x &> l; sleep 5 &')).toBe(false)
+  expect(isBackgroundCommit("bash -c 'cd /w && git commit -q -F m.txt > l 2>&1' &")).toBe(true)
 })
 
 test('un cd separado con ; también marca dónde corrió el commit', () => {
