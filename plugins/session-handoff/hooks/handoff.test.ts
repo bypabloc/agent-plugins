@@ -359,6 +359,14 @@ test('un PROGRESS.md que no cambia en 45 min de trabajo pide ponerse al día una
   expect(staleCheck(touched.state, `${PENDING}Done: x\n`, t0 + 2 * STALE_MS + 60_000).nudge).toBe(false)
 })
 
+test('editar solo el cuerpo de PROGRESS.md no reinicia el reloj de las líneas de estado', () => {
+  // Seen 2026-12-24: the body gained a note every few minutes while Next step still asked for a push already done.
+  const first = staleCheck(null, PENDING, 0)
+  const body = staleCheck(first.state, `${PENDING}\n## Hecho\n\n- Push y PR abiertos.\n`, STALE_MS - 1)
+  expect(body.state.since).toBe(0)
+  expect(staleCheck(body.state, `${PENDING}\n## Hecho\n\n- CI en verde.\n`, STALE_MS).nudge).toBe(true)
+})
+
 test('una espera, un bloqueo o un trabajo terminado no piden ponerse al día', () => {
   for (const text of ['Status: in-progress\nPhase: external-wait (CI)\nNext step: x\n', 'Status: done\n',
     'Status: blocked — cost: x\nNext step: x\n']) {
