@@ -254,6 +254,18 @@ test('a git commit in a background Bash asks for its own hash once it lands, not
   expect((after.additionalContext ?? []).join('\n')).not.toContain('9dcf124')
 })
 
+test('a git commit sent to the background with & asks for its own hash once it lands', async ($, on) => {
+  // Seen 2026-12-24: `nohup git commit … &` got no reminder, and PROGRESS.md went 48 min without the hash
+  const git: Record<string, string> = { 'rev-parse HEAD': 'a0a0a0a0' }
+  world(on, bound(), git)
+  const launch = await $.classic.PostToolUse({ tool_name: 'Bash',
+    tool_input: { command: 'nohup git commit -F m.txt > c.log 2>&1 &' }, tool_response: { stdout: '' }, tool_use_id: 't8',
+    session_id: SESSION }) // fmt: skip
+  expect(launch.block).toBeUndefined()
+  git['log --first-parent --no-merges --format=%h a0a0a0a0..HEAD'] = '9dcf124'
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })).block).toContain('9dcf124')
+})
+
 const BAND = {
   plugin: 'session-handoff',
   component: 'AbovePrompt',

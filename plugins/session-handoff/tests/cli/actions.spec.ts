@@ -11,6 +11,7 @@ import type { Io } from '../../hooks/store'
 
 const ROOT = '/r'
 const SESSION = 's1'
+const NOW_S = 1_700_000_000
 const PENDING = 'Status: in-progress\nPhase: implementation\nNext step: commit group 2\n'
 
 function memoryIo(files: Record<string, string>, git: Record<string, string> = {}, mtimes: Record<string, number> = {}): Io {
@@ -113,6 +114,13 @@ describe('commits, prompt and PROGRESS.md', () => {
     const text = await actions.postTool({ ...ctx(io), now: 1_700_000_005_000,
       event: { tool: 'shell', command: "bash -c 'cd /wt && git commit -F m.txt > log 2>&1; echo rc=$?'", output: 'rc=0' } }) // fmt: skip
     expect(text).toContain('5bc0b14')
+  })
+
+  test('a commit behind flock asks for its fresh hash; one sent to the background with & does not ask for the old HEAD', async () => {
+    const io = memoryIo(boundWorld(), { 'log -1 --format=%h %ct %ce %p': `ff9c4ca ${NOW_S} dev@example.com a1b2c3d` })
+    const run = (command: string) => actions.postTool({ ...ctx(io), now: NOW_S * 1000, event: { tool: 'shell', command, output: '' } })
+    expect((await run('nohup git commit -F m.txt > c.log 2>&1 &')) ?? '').not.toContain('ff9c4ca')
+    expect(await run("flock '/w/cola.lock' git commit -q -F m.txt")).toContain('ff9c4ca')
   })
 
   test('a commit after a cd separated by ; asks for its fresh hash in that worktree', async () => {
