@@ -76,7 +76,7 @@ def matches(run: list[dict], args: argparse.Namespace) -> bool:
     first = run[0]
     if args.hook and first.get("hook") != args.hook:
         return False
-    if args.session and not str(first.get("session", "")).startswith(args.session):
+    if args.session and not str(first.get("session", "")).startswith(args.session[:8]):  # la traza guarda 8 caracteres
         return False
     if args.decision and decision_of(run) != args.decision:
         return False

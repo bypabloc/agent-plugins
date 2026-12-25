@@ -129,3 +129,11 @@ def test_log_viewer_renders_runs(claude) -> None:
     ).stdout
     assert "━━" in out and "structure.outside_project" in out and "DECISION  BLOCK" in out
     assert "pytest -q" not in out
+
+
+@pytest.mark.parametrize(("session", "found"), [("e2e0session", True), ("e2e0", True), ("e2e0sessX", True), ("e2e1session", False)])
+def test_log_viewer_filters_by_full_session_id(claude, session, found) -> None:
+    """La traza guarda 8 caracteres del id: el id completo también debe encontrar la sesión."""
+    claude("Bash", {"command": "pytest -q"})
+    out = run_command(f"python3 {PROJECT_DIR / 'scripts' / 'synapse_log.py'} --session {session}", {}, claude.env).stdout
+    assert ("pytest -q" in out) is found
