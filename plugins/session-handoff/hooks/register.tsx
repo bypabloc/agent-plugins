@@ -29,6 +29,8 @@ const status = atom({ plugin: 'session-handoff', key: 'status' } as const, null)
 const isHidden = atom({ plugin: 'session-handoff', key: 'isHidden' } as const, false)
 const contextPercent = atom({ plugin: 'session-handoff', key: 'contextPercent' } as const, null)
 const lastStop = atom({ plugin: 'session-handoff', key: 'lastStop' } as const, null)
+// Where the session is bound: its cwd may move to another repo.
+const home = atom({ plugin: 'session-handoff', key: 'home' } as const, null as { session: string; store: string } | null)
 const pendingCommits = atom({ plugin: 'session-handoff', key: 'pendingCommits' } as const, [] as string[])
 // PROGRESS.md standing still while the session works (hooks/handoff.ts staleCheck), and when it was last looked at.
 const staleProgress = atom({ plugin: 'session-handoff', key: 'staleProgress' } as const, null as StaleState | null)
@@ -120,9 +122,23 @@ function ioOf($: EngineInterface): Io {
   }
 }
 
-async function here($: EngineInterface, cwd?: string): Promise<{ io: Io; place: Place; session: string }> {
+/**
+ * The place of the cwd; when the session has no work there, the one where it is bound. The shell may move to another
+ * repo (a scratch clone) or to a worktree already removed, and the handoff must not get lost (away: true).
+ */
+async function here($: EngineInterface, cwd?: string): Promise<{ io: Io; place: Place; session: string; away: boolean }> {
   const io = ioOf($)
-  return { io, place: await placeOf(io, cwd || (await $.session.cwd())), session: await $.session.id() }
+  const place = await placeOf(io, cwd || (await $.session.cwd()))
+  const session = await $.session.id()
+  const known = await read($, home)
+  if (await currentWork(io, place, session)) {
+    if (known?.session !== session || known.store !== place.store) await update($, home, () => ({ session, store: place.store }))
+    return { io, place, session, away: false }
+  }
+  if (known?.session !== session || known.store === place.store) return { io, place, session, away: false }
+  const bound: Place = { root: known.store, store: known.store, branch: '' }
+  const away = (await currentWork(io, bound, session)) !== null
+  return { io, place: away ? bound : place, session, away }
 }
 
 /** The text SessionStart injects: the bound work's handoff, or how to bind one. */
@@ -223,6 +239,8 @@ async function afterCommit<R extends { block?: string }>(
   if (typeof command === 'string') await recordTests($, command, [stdout, response?.stderr])
   if (result.block || typeof command !== 'string' || !isCommit(command)) return result
   const cwd = e.cwd || (await $.session.cwd())
+  // A commit made from another repo's cwd is not this work's.
+  if ((await here($, cwd)).away) return result
   if ((e.tool_input as { run_in_background?: unknown }).run_in_background === true || isBackgroundCommit(command)) {
     // `git log -1` now would name the HEAD before the commit: the next hook reads what it made.
     const dir = commitDir(command, cwd)

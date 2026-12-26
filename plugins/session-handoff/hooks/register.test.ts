@@ -8,7 +8,7 @@ const PENDING = 'Status: in-progress\nPhase: implementation\nNext step: commit g
 
 /** Answers the engine's disk, git and session from memory, beneath the plugin. */
 function world(on: On, files: Record<string, string>, git: Record<string, string> = {},
-  mtimes: Record<string, number> = {}): void { // fmt: skip
+  mtimes: Record<string, number> = {}, cwd: () => string = () => ROOT): void { // fmt: skip
   // The engine hands the paths over as the OS writes them: on Windows, with backslashes and a drive (`D:\r\...`).
   const at = (path: string): string => {
     const slashed = path.replace(/\\/g, '/')
@@ -45,7 +45,7 @@ function world(on: On, files: Record<string, string>, git: Record<string, string
     return { value: { exitCode: code, stdout: stdout ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('session.id', () => ({ value: SESSION }))
-  on('session.cwd', () => ({ value: ROOT }))
+  on('session.cwd', () => ({ value: cwd() }))
   // What the engine answers beneath every plugin: nothing to add, and a tool that ran.
   on('classic.SessionStart', () => ({}))
   on('classic.Stop', () => ({}))
@@ -82,6 +82,29 @@ test('SessionStart without bound work gives the session id to bind one', async (
   world(on, {})
   const result = await $.classic.SessionStart({ source: 'startup', cwd: ROOT, session_id: SESSION })
   expect((result.additionalContext ?? []).join('\n')).toContain(`${ROOT}/tmp/handoff/.sessions/${SESSION}`)
+})
+
+test('a bound session whose cwd moves to another repo keeps its handoff', async ($, on) => {
+  // Seen 2026-12-26: the shell had moved to a scratch clone; the compaction found no work there and fell back.
+  const clone = '/tmp/clone'
+  let cwd = ROOT
+  const files = bound()
+  world(on, files, { [`${clone}::rev-parse --show-toplevel`]: clone,
+    [`${clone}::rev-parse --path-format=absolute --git-common-dir`]: `${clone}/.git` }, {}, () => cwd) // fmt: skip
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }] }) as never)
+  await $.classic.SessionStart({ source: 'startup', cwd: ROOT, session_id: SESSION })
+  cwd = clone
+  const messages = [{ role: 'user', text: 'go on', toolUses: [] }, { role: 'assistant', text: 'ok', toolUses: [] }]
+  const compacted = await $.session.compact({ trigger: 'auto', messages } as never)
+  expect(JSON.stringify(compacted)).toContain('Conversation compacted without a summary')
+  const started = await $.classic.SessionStart({ source: 'compact', cwd: clone, session_id: SESSION })
+  expect((started.additionalContext ?? []).join('\n')).toContain('[session-handoff] Trabajo 012-x')
+  // A commit in the other repo is not one of this work's.
+  const commit = await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'git commit -m x' },
+    tool_response: { stdout: '[main 1a2b3c4] x' }, tool_use_id: 't1', session_id: SESSION, cwd: clone }) // fmt: skip
+  expect(commit.block).toBeUndefined()
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: clone, session_id: SESSION })).block).toContain('commit group 2')
+  expect(files[`${clone}/tmp/handoff/.log/events.jsonl`]).toBeUndefined()
 })
 
 test('Stop blocks while the next step is pending and lets go once done', async ($, on) => {
