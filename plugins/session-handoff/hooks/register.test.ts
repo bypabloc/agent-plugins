@@ -1,15 +1,15 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-const ROOT = 'D:/r'
+// Claude Code 2.1.358 rejects a colon in fs.write paths on Linux and macOS, so the root has no drive letter.
+const ROOT = '/r'
 const SESSION = 's1'
 const PENDING = 'Status: in-progress\nPhase: implementation\nNext step: commit group 2\n'
 
 /** Answers the engine's disk, git and session from memory, beneath the plugin. */
 function world(on: On, files: Record<string, string>, git: Record<string, string> = {},
   mtimes: Record<string, number> = {}): void { // fmt: skip
-  // The engine hands the paths over as the OS writes them: backslashes on Windows, and on Linux or macOS
-  // `D:/r` is relative, so it arrives resolved against the cwd (`/cwd/D:/r/...`).
+  // The engine hands the paths over as the OS writes them: on Windows, with backslashes and a drive (`D:\r\...`).
   const at = (path: string): string => {
     const slashed = path.replace(/\\/g, '/')
     return slashed.slice(Math.max(0, slashed.indexOf(ROOT)))
