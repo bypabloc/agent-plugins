@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.28";
+var VERSION = "0.7.29";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -613,6 +613,11 @@ async function logEvent(io, store, event) {
     await io.write(path, kept + line);
   } catch {}
 }
+var BROUGHT_HEAD = /^(?:merge|pull|checkout|reset|clone)\b/;
+async function headCommit(io, dir, nowMs) {
+  const sha = freshCommit(await io.git(dir, ["log", "-1", FRESH_COMMIT_FORMAT]), nowMs);
+  return sha && BROUGHT_HEAD.test(await io.git(dir, ["log", "-g", "-1", "--format=%gs"])) ? null : sha;
+}
 async function unnoted(io, root, hashes, progress) {
   const missing = [...new Set(hashes.filter(Boolean))].filter((h) => !progress.includes(h));
   const ranges = [...progress.matchAll(/\b([0-9a-f]{7,40})\.\.([0-9a-f]{7,40})\b/g)];
@@ -801,7 +806,7 @@ async function afterTool(c, h) {
     if (!work || !isCommit(c.event.command))
       return null;
     const dir = commitDir(c.event.command, c.cwd);
-    const sha = commitHash(c.event.output) ?? (isBackgroundCommit(c.event.command) ? null : freshCommit(await c.io.git(dir, ["log", "-1", FRESH_COMMIT_FORMAT]), c.now ?? Date.now()));
+    const sha = commitHash(c.event.output) ?? (isBackgroundCommit(c.event.command) ? null : await headCommit(c.io, dir, c.now ?? Date.now()));
     if (isAmend(c.event.command))
       h.state.pendingCommits = withoutReplaced(h.state.pendingCommits, await c.io.git(dir, REPLACED_FORMAT));
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []));

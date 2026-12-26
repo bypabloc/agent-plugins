@@ -4,7 +4,7 @@
  */
 
 import type { WorkStatus } from '../types'
-import { type Bound, type Config, configLayer, FILES, mergeConfig, parseConfig, progressFields, VERSION } from './handoff'
+import { type Bound, type Config, configLayer, FILES, FRESH_COMMIT_FORMAT, freshCommit, mergeConfig, parseConfig, progressFields, VERSION } from './handoff'
 
 /** What the store needs from the engine: `$.fs` and `$.process` in a session, a map in a test. */
 export type Io = {
@@ -197,6 +197,15 @@ export async function logEvent(io: Io, store: string, event: Record<string, unkn
   } catch {
     // a disk error must not break a hook
   }
+}
+
+/** What last moved HEAD, when it was not a commit: the HEAD it left is not the one that just ran (2026-12-26). */
+const BROUGHT_HEAD = /^(?:merge|pull|checkout|reset|clone)\b/
+
+/** The hash of HEAD when the `git commit` that just ran in `dir` made it, else null (freshCommit, and the reflog). */
+export async function headCommit(io: Io, dir: string, nowMs: number): Promise<string | null> {
+  const sha = freshCommit(await io.git(dir, ['log', '-1', FRESH_COMMIT_FORMAT]), nowMs)
+  return sha && BROUGHT_HEAD.test(await io.git(dir, ['log', '-g', '-1', '--format=%gs'])) ? null : sha
 }
 
 /**

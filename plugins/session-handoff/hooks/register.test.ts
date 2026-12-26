@@ -219,6 +219,19 @@ test('a -q commit that failed in a hook does not ask for the old HEAD', async ($
   expect((await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })).block ?? '').not.toContain('9883811')
 })
 
+test('a commit that failed right after a fast-forward does not ask for the HEAD the merge brought', async ($, on) => {
+  // Seen 2026-12-26: HEAD was another branch's commit, rebased 5 min before, and the pre-commit hook failed.
+  const git = { 'log -g -1 --format=%gs': 'merge a441e6d0: Fast-forward' }
+  world(on, bound(), git)
+  const failed = await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: "sh -c 'git commit -F m.txt 2>&1 | tail -15'" },
+    tool_response: { stdout: 'error: script "check" exited with code 1' }, tool_use_id: 't9', session_id: SESSION }) // fmt: skip
+  expect(failed.block ?? '').not.toContain('b0c1d2e')
+  git['log -g -1 --format=%gs'] = 'commit: x'
+  const made = await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'git commit -q -m x' },
+    tool_response: { stdout: '' }, tool_use_id: 't10', session_id: SESSION }) // fmt: skip
+  expect(made.block).toContain('b0c1d2e')
+})
+
 test('a hash left out survives an interruption: the next prompt and the Stop ask for it', async ($, on) => {
   const files = bound()
   world(on, files)

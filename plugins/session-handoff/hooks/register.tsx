@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { LimitReading, LimitWindow, LimitWrap, Meter, WorkStatus } from '../types'
-import { askDeniedText, strayCopyText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isBackgroundCommit, isCommit, longText,
+import { askDeniedText, strayCopyText, badPhaseText, boundByPromptText, badStatusText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, duplicateText, isAmend, REPLACED_FORMAT, withoutReplaced, isBackgroundCommit, isCommit, longText,
   pendingText, progressFields, sizeText, type StaleState, staleCheck, staleText, stopDecision, tooLong, unboundMessage } from './handoff' // fmt: skip
 import { addReadings, agentsAdvice, hottest, levelOf, limitName, minutesLeft, pace, resetIn, resumeAt, resumeText, span,
   warnText, windowKey, wrapText } from './limits' // fmt: skip
 import { addTurn, type Cell, cells, contextTone, emptyMeter, testCounts } from './metrics'
 import { bandText, keepsMessage, spinnerWord, STATUS_COLOR } from './status'
-import { activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, strayCopyOf, unnoted,
+import { activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, headCommit, type Io, logEvent, type Place, placeOf, placeOfProgress, strayCopyOf, unnoted,
   progressOf, specOf, statusOf, takenOverBy } from './store' // fmt: skip
 import { keepTail, slim } from './tail'
 
@@ -253,7 +253,7 @@ async function afterCommit<R extends { block?: string }>(
   const now = await $.clock.now().catch(() => Date.now())
   const dir = commitDir(command, cwd)
   const sha = commitHash(typeof stdout === 'string' ? stdout : '') ??
-    freshCommit(await ioOf($).git(dir, ['log', '-1', FRESH_COMMIT_FORMAT]), now)
+    (await headCommit(ioOf($), dir, now))
   const replaced = isAmend(command) ? await ioOf($).git(dir, REPLACED_FORMAT) : ''
   const state = await pending($, e.session_id, sha ? [sha] : [], replaced)
   const text = state && pendingText(state.work, state.missing)
