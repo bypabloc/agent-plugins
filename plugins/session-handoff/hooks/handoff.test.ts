@@ -325,6 +325,19 @@ test('un commit con nice o variables de entorno delante también es un commit', 
   expect(isCommit('nice bun test commit')).toBe(false)
 })
 
+test('un commit pasado a un script envoltorio o dentro de { } también es un commit', () => {
+  // Trazas reales (WSL, 2026-12-26): el envoltorio fija la hora o el candado y ejecuta el git commit que recibe.
+  const group = "cd /home/x/wt; { nice sh /w/main/tmp/con-hora.sh git commit -F tmp/m.txt -- a.ts > tmp/c.log 2>&1; c=$?; tail -4 tmp/c.log; }"
+  expect(isCommit(group)).toBe(true)
+  expect(commitDir(group, '/home/main')).toBe('/home/x/wt')
+  expect(isCommit("git diff a.ts; nice sh '/w/con hora.sh' git commit -F m > l 2>&1; echo $?")).toBe(true)
+  expect(isCommit('git add -A && bash tmp/cola.sh git commit -m x')).toBe(true)
+  expect(isCommit('if git diff --quiet; then git commit -m x; fi')).toBe(true)
+  expect(isCommit('sh tmp/cola.sh git push')).toBe(false)
+  expect(isCommit('sh tmp/commits.sh')).toBe(false)
+  expect(isCommit('sh -n tmp/cola.sh')).toBe(false)
+})
+
 test('un cd separado con ; también marca dónde corrió el commit', () => {
   // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> ; git reset -q ; git add … ; git commit -q -F … > log 2>&1; …'.
   const real = "bash -c 'cd /home/x/wt ; git reset -q ; git add -- a.ts ; git commit -q -F tmp/c.txt > tmp/l.log 2>&1; echo rc=$? ; git log --oneline -1'"
