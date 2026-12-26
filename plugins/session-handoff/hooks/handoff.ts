@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.23'
+export const VERSION = '0.7.24'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -645,12 +645,19 @@ const textHash = (text: string): string => {
   return (h >>> 0).toString(16)
 }
 
-/** Whether to nudge now, and the state to keep. A wait, a block or a finished work never asks. */
-export function staleCheck(prev: StaleState | null, progress: string, now: number): { state: StaleState; nudge: boolean } {
+/** An edit this long after the last change (or nudge) means a session in external-wait works on something else. */
+const WAIT_EDIT_MS = 10 * 60_000
+
+/**
+ * Whether to nudge now, and the state to keep. A block or a finished work never asks; a wait only when the session
+ * went on editing files meanwhile (editedAt: its last edit outside the handoff).
+ */
+export function staleCheck(prev: StaleState | null, progress: string, now: number, editedAt = 0): { state: StaleState; nudge: boolean } {
   const fields = progressFields(progress)
   const hash = textHash(JSON.stringify(fields))
   if (!prev || prev.hash !== hash) return { state: { hash, since: now }, nudge: false }
-  const resting = fields.status === 'done' || fields.status === 'blocked' || fields.phase === 'external-wait'
+  const waiting = fields.phase === 'external-wait' && editedAt - (prev.nudgedAt ?? prev.since) < WAIT_EDIT_MS
+  const resting = fields.status === 'done' || fields.status === 'blocked' || waiting
   if (resting || now - prev.since < STALE_MS) return { state: prev, nudge: false }
   if (prev.nudgedAt !== undefined && now - prev.nudgedAt < STALE_MS) return { state: prev, nudge: false }
   return { state: { ...prev, nudgedAt: now }, nudge: true }
@@ -659,7 +666,7 @@ export function staleCheck(prev: StaleState | null, progress: string, now: numbe
 export function staleText(work: string, minutes: number): string {
   return (
     `[session-handoff] El estado de PROGRESS.md de ${work} no cambia desde hace ${minutes} min mientras sigues trabajando. ` +
-    'Ponlo al día ahora (Current, Remaining y Next step; una nota en el cuerpo no basta) y, si hay un grupo listo, haz commit y anota su hash: una ' +
+    'Ponlo al día ahora (Phase si ya no esperas, Current, Remaining y Next step; una nota en el cuerpo no basta) y, si hay un grupo listo, haz commit y anota su hash: una ' +
     'compactación reinyecta lo que dice el disco, no lo que hiciste desde entonces.'
   )
 }

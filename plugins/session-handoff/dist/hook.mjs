@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.23";
+var VERSION = "0.7.24";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -467,6 +467,7 @@ function pendingText(work, hashes) {
   return `[session-handoff] PROGRESS.md de ${work} no tiene ${hashes.length === 1 ? "el commit" : "los commits"} ` + `${named}: anótalos ahora, en esta misma respuesta, en Done, y pon Current, Remaining, ETA y Next ` + "step al día. Este aviso vuelve en cada commit, mensaje y fin de turno hasta que estén. Con un Next step viejo, " + "tras compactar se repite trabajo.";
 }
 var STALE_MS = 45 * 60000;
+var WAIT_EDIT_MS = 10 * 60000;
 function sizeText(text, max) {
   const lines = text.split(`
 `).length - (text.endsWith(`
