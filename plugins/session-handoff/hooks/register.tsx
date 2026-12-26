@@ -33,6 +33,8 @@ const pendingCommits = atom({ plugin: 'session-handoff', key: 'pendingCommits' }
 // PROGRESS.md standing still while the session works (hooks/handoff.ts staleCheck), and when it was last looked at.
 const staleProgress = atom({ plugin: 'session-handoff', key: 'staleProgress' } as const, null as StaleState | null)
 const staleLookedAt = atom({ plugin: 'session-handoff', key: 'staleLookedAt' } as const, 0)
+// The main session's last edit outside the handoff: it tells a wait from work under a stale external-wait.
+const editedAt = atom({ plugin: 'session-handoff', key: 'editedAt' } as const, 0)
 // Looking costs a few git calls: once a minute at most.
 const STALE_LOOK_MS = 60_000
 // A commit launched in a background Bash has not run when PostToolUse fires: where and at which HEAD it started.
@@ -202,7 +204,7 @@ async function staleNote($: EngineInterface, session: string): Promise<string | 
   const progress = await progressOf(io, place, work)
   if (!progress) return null
   const prev = await read($, staleProgress)
-  const { state, nudge } = staleCheck(prev, progress, now)
+  const { state, nudge } = staleCheck(prev, progress, now, await read($, editedAt))
   await update($, staleProgress, () => state)
   if (!nudge) return null
   await logEvent(io, place.store, { event: 'progress.stale', session, work })
@@ -256,14 +258,20 @@ const limitsOf = (windows: readonly { kind: string; percentUsed: number; resetsA
 /** A status line written too long is named right away, not at the next reinjection; a commit asks for its hash. */
 async function afterTool<R extends { block?: string }>(
   $: EngineInterface,
-  e: { tool_name: string; tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string },
+  e: { tool_name: string; tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string; agent_id?: string },
   result: R,
 ): Promise<R> {
   if (e.tool_name === 'Bash') return afterCommit($, e, result)
   const input = e.tool_input as { file_path?: unknown } | undefined
   const path = typeof input?.file_path === 'string' ? input.file_path.replace(/\\/g, '/') : ''
   const isEdit = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(e.tool_name)
-  if (isEdit && path && !HANDOFF_PATH.test(path)) await bump($, m => ({ ...m, editsSinceTests: m.editsSinceTests + 1 }))
+  if (isEdit && path && !HANDOFF_PATH.test(path)) {
+    await bump($, m => ({ ...m, editsSinceTests: m.editsSinceTests + 1 }))
+    if (e.agent_id === undefined) {
+      const now = await $.clock.now()
+      await update($, editedAt, () => now)
+    }
+  }
   if (!['Write', 'Edit'].includes(e.tool_name) || !PROGRESS_PATH.test(path)) return result
   await refresh($)
   await pending($, e.session_id)

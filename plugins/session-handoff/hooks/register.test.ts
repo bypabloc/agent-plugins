@@ -444,6 +444,25 @@ test('trabajar 45 min con PROGRESS.md quieto trae un aviso para ponerlo al día,
   expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
 })
 
+test('una espera en la que la sesión sigue editando archivos también pide ponerse al día', async ($, on) => {
+  // Seen 2026-12-26: Phase said external-wait for almost an hour while the session went on editing two specs.
+  const files = bound({ [`${ROOT}/tmp/handoff/012-x/PROGRESS.md`]: 'Status: in-progress\nPhase: external-wait\nNext step: x\n' })
+  const { clock } = limitWorld(on, files)
+  const edit = (path: string) => $.classic.PostToolUse({ tool_name: 'Edit', tool_input: { file_path: path }, tool_response: {},
+    session_id: SESSION, cwd: ROOT } as never) // fmt: skip
+  await $.classic.PostToolUse(read())
+  // A wait with no edits, or with one right after writing it, stays quiet.
+  await edit(`${ROOT}/src/a.ts`)
+  await clock.advance(46 * 60_000)
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+  await edit(`${ROOT}/src/b.ts`)
+  await clock.advance(2 * 60_000)
+  expect((await $.classic.PostToolUse(read())).block).toContain('PROGRESS.md de 012-x no cambia desde hace 48 min')
+  // Told once: with no more edits the wait is a wait again.
+  await clock.advance(50 * 60_000)
+  expect((await $.classic.PostToolUse(read())).block).toBeUndefined()
+})
+
 test('escribir un PROGRESS.md de más de 150 líneas trae el aviso de resumirlo', async ($, on) => {
   const path = `${ROOT}/tmp/handoff/012-x/PROGRESS.md`
   const files = bound({ [path]: `${PENDING}${'Done: hito\n'.repeat(200)}` })

@@ -126,6 +126,8 @@ declare module 'claude-code' {
       staleProgress: { hash: string; since: number; nudgedAt?: number } | null
       /** When the plugin last looked at PROGRESS.md for staleness (once a minute at most). */
       staleLookedAt: number
+      /** The main session's last edit outside the handoff. */
+      editedAt: number
     }
   }
 }
