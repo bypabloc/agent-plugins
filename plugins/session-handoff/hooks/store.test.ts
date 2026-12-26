@@ -122,6 +122,23 @@ test('the config and the bound files are read from the checkout', async () => {
   expect(bound.folder).toBe('D:/r/tmp/handoff/w')
 })
 
+test('a log read while another session writes it does not lose the earlier events', async () => {
+  // Seen 2026-12-26: a read got the first 128 KB of the file, and rewriting it dropped two days of events.
+  const path = 'D:/r/tmp/handoff/.log/events.jsonl'
+  const full = '{"event":"a"}\n{"event":"b"}\n'
+  for (const partial of ['', full.slice(0, 20)]) {
+    const io = disk({ [path]: full })
+    let reads = 0
+    await logEvent({ ...io, read: async p => (reads++ ? io.read(p) : partial) }, 'D:/r', { event: 'c' })
+    expect(io.files[path]!.startsWith(full)).toBe(true)
+    expect(io.files[path]!.trim().split('\n').map(l => JSON.parse(l).event)).toEqual(['a', 'b', 'c'])
+  }
+  // A line cut for good (the machine went down) stays alone: the new event starts its own line.
+  const io = disk({ [path]: full.slice(0, 20) })
+  await logEvent(io, 'D:/r', { event: 'c' })
+  expect(JSON.parse(io.files[path]!.trim().split('\n').at(-1)!).event).toBe('c')
+})
+
 test('the log appends one JSON line per event and never throws', async () => {
   const io = disk({})
   await logEvent(io, 'D:/r', { event: 'a' })
