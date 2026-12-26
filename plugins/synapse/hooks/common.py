@@ -797,12 +797,20 @@ def _naive_split(command: str) -> list[str]:
     return [p.strip() for p in sep.split(command) if p and not sep.fullmatch(p) and p.strip()]
 
 
+def _split_body_line(line: str) -> list[str]:
+    """Sub-comandos de una línea de heredoc; con una comilla sin cerrar (prosa, código) queda entera."""
+    bare = re.sub(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"", "", line)
+    if "'" in bare or '"' in bare:
+        return [line.strip()]
+    return extract_bash_tokens(line)
+
+
 def extract_bash_tokens(command: str) -> list[str]:
     """Extrae sub-comandos separados por operadores de shell (&&, ||, ;, |, salto de línea).
 
     Respeta comillas: `sed 's/a|b/c/; s/x/y/'` es UN sub-comando (antes el `|` y el `;` entrecomillados lo
-    partían y el fragmento no se podía analizar). Los cuerpos de heredoc se emiten línea a línea sin
-    interpretar comillas, para que un apóstrofo en el cuerpo no oculte los comandos siguientes. Con una
+    partían y el fragmento no se podía analizar). Los cuerpos de heredoc se cortan línea a línea: un apóstrofo
+    en el cuerpo no oculta los comandos siguientes. Con una
     comilla sin cerrar se vuelve al corte ingenuo, que es el conservador.
     """
     command = re.sub(r"\\\n", " ", command)
@@ -822,7 +830,7 @@ def extract_bash_tokens(command: str) -> list[str]:
             if line.strip() == body_delims[0]:
                 body_delims.pop(0)
             elif line.strip():
-                parts.append(line.strip())
+                parts.extend(_split_body_line(line))
             continue
         i = 0
         while i < len(line):

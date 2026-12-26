@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.30'
+export const VERSION = '0.7.31'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -507,8 +507,9 @@ const maskQuotes = (code: string): string =>
   code.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, m =>m[0] + ' '.repeat(m.length - 2) + m[m.length - 1])
 
 // A `-C` or `-c` value may be quoted: maskQuotes blanks it to spaces, so `\S+` alone missed `git -C '<dir>' commit` (2026-12-05).
-// `nohup`, `time` or `flock <lock>` before git still make the commit (2026-12-24); so do `nice` and `VAR=value` (2026-12-26).
-const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*(?:(?:nohup|time|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s'"&;|]*)|flock(?:\s+-\w+(?:\s+\d+)?)*\s+(?:'[^']*'|"[^"]*"|\S+))\s+)*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
+// `nohup`, `time` or `flock <lock>` before git still make the commit (2026-12-24); so do `nice`, `VAR=value`
+// and a wrapper script that receives it (`sh lock.sh git commit`), also inside `{ }` or after `then` (2026-12-26).
+const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*(?:(?:\{|then|(?:ba|z)?sh\s+(?:'[^']*'|"[^"]*"|[^-\s'"&;|]\S*)|nohup|time|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s'"&;|]*)|flock(?:\s+-\w+(?:\s+\d+)?)*\s+(?:'[^']*'|"[^"]*"|\S+))\s+)*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
 
 /** Whether a Bash command makes a commit (not `git commit --help`, nor a text or a heredoc that names it). */
 /**

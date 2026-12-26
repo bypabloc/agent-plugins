@@ -409,6 +409,11 @@
   "stdout": "",
   "stderr": "🚫 BLOCKED · Synapse · block_dangerous (python) · regla structure.system_tmp\nEl comando 'rm' apunta a /tmp del sistema operativo (/tmp/notas.txt). Usa ./tmp/ dentro del proyecto.\n"
  },
+ "block_dangerous/block_rm_outside_after_separator_in_heredoc_body": {
+  "exit": 2,
+  "stdout": "",
+  "stderr": "🚫 BLOCKED · Synapse · block_dangerous (python) · regla structure.outside_project\nProhibido modificar rutas fuera del proyecto ({gitroot}, {gitroot}-worktrees, {claude_config}/projects/{project_dashed}/memory, {claude_config}/projects/{gitroot_dashed}/memory): 'rm' sobre /etc/app.\nComando recibido: bash <<'EOF'\necho listo; rm -rf /etc/app\nEOF\n"
+ },
  "block_dangerous/block_self_approval": {
   "exit": 2,
   "stdout": "",
@@ -637,6 +642,11 @@
  "block_dangerous/pass_grep_authorized_keys_docs": {
   "exit": 0,
   "stdout": "",
+  "stderr": ""
+ },
+ "block_dangerous/pass_heredoc_script_line_with_rm_and_test_filter": {
+  "exit": 0,
+  "stdout": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"permissionDecisionReason\": \"Synapse \\u00b7 block_dangerous (python) \\u00b7 regla structure.disposable_delete: Auto-aprobado: todos los objetivos son temporales desechables (tmp/fits).\"}}",
   "stderr": ""
  },
  "block_dangerous/pass_http_server_serving_project_dir": {
