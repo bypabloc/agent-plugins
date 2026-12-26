@@ -179,12 +179,18 @@ export async function statusOf(io: Io, place: Place, session: string): Promise<W
   return work ? { work, ...progressFields(await progressOf(io, place, work)) } : null
 }
 
+/** Rereads of a log that looks cut: another session is writing it, and the host's write is not atomic. */
+const LOG_REREADS = 5
+
 /** Appends one event to tmp/handoff/.log/events.jsonl; never throws (the log is evidence, not a gate). */
 export async function logEvent(io: Io, store: string, event: Record<string, unknown>): Promise<void> {
   // ponytail: rewrites the whole file; keeps the newest ~512 KB. A real append if the log ever matters more.
   try {
     const path = `${handoffDir(store)}/.log/events.jsonl`
-    const before = (await io.read(path)) ?? ''
+    let before = await io.read(path)
+    // Rewriting a partial read lost two days of events (2026-12-26): a whole log ends in a newline.
+    for (let i = 0; i < LOG_REREADS && before !== null && !before.endsWith('\n'); i++) before = await io.read(path)
+    before = before && !before.endsWith('\n') ? `${before}\n` : (before ?? '')
     const line = `${JSON.stringify({ ts: new Date().toISOString().slice(0, 19) + 'Z', v: VERSION, ...event })}\n`
     const kept = before.length > 512_000 ? before.slice(before.indexOf('\n', before.length - 256_000) + 1) : before
     await io.write(path, kept + line)

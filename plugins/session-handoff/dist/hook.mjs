@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.27";
+var VERSION = "0.7.28";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -595,10 +595,17 @@ async function activeWorks(io, place) {
   }
   return out;
 }
+var LOG_REREADS = 5;
 async function logEvent(io, store, event) {
   try {
     const path = `${handoffDir(store)}/.log/events.jsonl`;
-    const before = await io.read(path) ?? "";
+    let before = await io.read(path);
+    for (let i = 0;i < LOG_REREADS && before !== null && !before.endsWith(`
+`); i++)
+      before = await io.read(path);
+    before = before && !before.endsWith(`
+`) ? `${before}
+` : before ?? "";
     const line = `${JSON.stringify({ ts: new Date().toISOString().slice(0, 19) + "Z", v: VERSION, ...event })}
 `;
     const kept = before.length > 512000 ? before.slice(before.indexOf(`
