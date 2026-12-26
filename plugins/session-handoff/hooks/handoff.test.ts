@@ -311,6 +311,20 @@ test('un commit con nohup, time o flock delante también es un commit, y con & f
   expect(isBackgroundCommit("bash -c 'cd /w && git commit -q -F m.txt > l 2>&1' &")).toBe(true)
 })
 
+test('un commit con nice o variables de entorno delante también es un commit', () => {
+  // Trazas reales (WSL, 2026-12-26): con la máquina cargada, las sesiones bajan la prioridad del pre-commit.
+  const nice = "cd '/home/x/wt' && git add -A && nice -n 5 git commit -q -F tmp/m.txt > tmp/c.log 2>&1; echo $?"
+  expect(isCommit('nice git commit -F tmp/m.txt')).toBe(true)
+  expect(isCommit(nice)).toBe(true)
+  expect(commitDir(nice, '/home/main')).toBe('/home/x/wt')
+  expect(isCommit('CARGO_BUILD_JOBS=4 nice -n 19 git commit -m x')).toBe(true)
+  expect(isCommit("GIT_EDITOR='true x' git commit --amend")).toBe(true)
+  expect(isAmend('GIT_EDITOR=true git commit --amend')).toBe(true)
+  expect(isBackgroundCommit('nohup nice -n 10 git commit -F m > l 2>&1 &')).toBe(true)
+  expect(isCommit('nice -n 5 git push')).toBe(false)
+  expect(isCommit('nice bun test commit')).toBe(false)
+})
+
 test('un cd separado con ; también marca dónde corrió el commit', () => {
   // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> ; git reset -q ; git add … ; git commit -q -F … > log 2>&1; …'.
   const real = "bash -c 'cd /home/x/wt ; git reset -q ; git add -- a.ts ; git commit -q -F tmp/c.txt > tmp/l.log 2>&1; echo rc=$? ; git log --oneline -1'"
