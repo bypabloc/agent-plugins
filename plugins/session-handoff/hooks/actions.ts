@@ -4,13 +4,13 @@
  * metrics or UI here. register.tsx stays as it is (D-07).
  */
 import {
-  askDeniedText, strayCopyText, badPhaseText, badStatusText, boundByPromptText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, freshCommit, FRESH_COMMIT_FORMAT, isAmend, REPLACED_FORMAT, withoutReplaced, isBackgroundCommit, isCommit, longText,
+  askDeniedText, strayCopyText, badPhaseText, badStatusText, boundByPromptText, gapsText, unboundWriteText, blockedForUser, boundMessage, commitDir, commitHash, isAmend, REPLACED_FORMAT, withoutReplaced, isBackgroundCommit, isCommit, longText,
   pendingText, progressFields, sizeText, stopDecision, tooLong, unboundMessage,
 } from './handoff' // fmt: skip
 import { codexWindows, hottest, levelOf, warnText, windowKey, wrapText } from './limits'
 import { loadState, saveState, type SessionState } from './state'
 import {
-  activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf, strayCopyOf,
+  activeWorks, bindNamed, boundOf, configOf, currentWork, handoffDir, headCommit, type Io, logEvent, type Place, placeOf, placeOfProgress, progressOf, strayCopyOf,
   specOf, takenOverBy, unnoted,
 } from './store' // fmt: skip
 import { type Host, TERMS } from './terms'
@@ -149,7 +149,7 @@ async function afterTool(c: Ctx & { event: PostTool }, h: Here): Promise<string 
     const dir = commitDir(c.event.command, c.cwd)
     // In the background, HEAD is still the commit before it.
     const sha = commitHash(c.event.output) ?? (isBackgroundCommit(c.event.command) ? null :
-      freshCommit(await c.io.git(dir, ['log', '-1', FRESH_COMMIT_FORMAT]), c.now ?? Date.now()))
+      await headCommit(c.io, dir, c.now ?? Date.now()))
     if (isAmend(c.event.command)) h.state.pendingCommits = withoutReplaced(h.state.pendingCommits, await c.io.git(dir, REPLACED_FORMAT))
     const text = pendingText(work, await missingCommits(c, h, work, sha ? [sha] : []))
     if (text) await logEvent(c.io, h.place.store, { event: 'commit.remind', host: c.host, session: c.session, work })
