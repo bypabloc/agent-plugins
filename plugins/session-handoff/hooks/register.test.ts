@@ -289,6 +289,19 @@ test('a git commit sent to the background with & asks for its own hash once it l
   expect((await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })).block).toContain('9dcf124')
 })
 
+test('a git commit past its timeout, moved to the background, asks for its own hash once it lands', async ($, on) => {
+  // Seen 2026-12-26: a 13 min pre-commit hook outlived the Bash timeout, and the commit got no reminder.
+  const git: Record<string, string> = { 'rev-parse HEAD': 'a0a0a0a0' }
+  world(on, bound(), git)
+  const launch = await $.classic.PostToolUse({ tool_name: 'Bash',
+    tool_input: { command: 'git commit -m fix', timeout: 590_000 },
+    tool_response: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1', timedOutAfterMs: 590_000 },
+    tool_use_id: 't9', session_id: SESSION }) // fmt: skip
+  expect(launch.block).toBeUndefined()
+  git['log --first-parent --no-merges --format=%h a0a0a0a0..HEAD'] = '9dcf124'
+  expect((await $.classic.Stop({ stop_hook_active: false, cwd: ROOT, session_id: SESSION })).block).toContain('9dcf124')
+})
+
 const BAND = {
   plugin: 'session-handoff',
   component: 'AbovePrompt',
