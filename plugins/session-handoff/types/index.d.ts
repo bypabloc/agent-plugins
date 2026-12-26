@@ -128,6 +128,8 @@ declare module 'claude-code' {
       staleLookedAt: number
       /** The main session's last edit outside the handoff. */
       editedAt: number
+      /** The checkout where the session is bound: its cwd may move to another repo. */
+      home: { session: string; store: string } | null
     }
   }
 }
