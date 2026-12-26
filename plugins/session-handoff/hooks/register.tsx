@@ -234,14 +234,16 @@ async function afterCommit<R extends { block?: string }>(
   result: R,
 ): Promise<R> {
   const command = (e.tool_input as { command?: unknown } | undefined)?.command
-  const response = e.tool_response as { stdout?: unknown; stderr?: unknown } | undefined
+  const response = e.tool_response as { stdout?: unknown; stderr?: unknown; backgroundTaskId?: unknown } | undefined
   const stdout = response?.stdout
   if (typeof command === 'string') await recordTests($, command, [stdout, response?.stderr])
   if (result.block || typeof command !== 'string' || !isCommit(command)) return result
   const cwd = e.cwd || (await $.session.cwd())
   // A commit made from another repo's cwd is not this work's.
   if ((await here($, cwd)).away) return result
-  if ((e.tool_input as { run_in_background?: unknown }).run_in_background === true || isBackgroundCommit(command)) {
+  // backgroundTaskId: launched there, or moved there when it outlived its timeout (a slow pre-commit hook, 2026-12-26).
+  if ((e.tool_input as { run_in_background?: unknown }).run_in_background === true || response?.backgroundTaskId ||
+    isBackgroundCommit(command)) {
     // `git log -1` now would name the HEAD before the commit: the next hook reads what it made.
     const dir = commitDir(command, cwd)
     const base = await ioOf($).git(dir, ['rev-parse', 'HEAD'])
