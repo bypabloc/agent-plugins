@@ -1055,6 +1055,17 @@
     "expected_in_stderr": ".git/"
   },
   {
+    "name": "pass_heredoc_script_line_with_rm_and_test_filter",
+    "payload": {"tool_name": "Bash", "tool_input": {"command": "cat >> tmp/sonda.sh <<'F'\nbun run test:e2e /a.spec.ts; echo \"=== a $?\"\nrm -rf tmp/fits; bun run test:full /fits.spec.ts; echo \"=== fits $?\"\nF"}, "cwd": "{project}"},
+    "expected_exit": 0,
+    "expected_decision": "allow"
+  },
+  {
+    "name": "block_rm_outside_after_separator_in_heredoc_body",
+    "payload": {"tool_name": "Bash", "tool_input": {"command": "bash <<'EOF'\necho listo; rm -rf /etc/app\nEOF"}, "cwd": "{project}"},
+    "expected_exit": 2
+  },
+  {
     "name": "ask_rm_tracked_after_heredoc_with_apostrophe",
     "payload": {"tool_name": "Bash", "tool_input": {"command": "python3 - <<'EOF'\nprint(\"don't\")\nEOF\nrm -f docs/not_in_git_history.md"}, "cwd": "{project}"},
     "expected_exit": 0,
