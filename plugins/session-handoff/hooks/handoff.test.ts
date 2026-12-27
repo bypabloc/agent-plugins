@@ -341,6 +341,21 @@ test('un commit pasado a un script envoltorio o dentro de { } también es un com
   expect(isCommit('sh -n tmp/cola.sh')).toBe(false)
 })
 
+test('un commit con taskset, env, ( ) o una ruta mitad entre comillas también es un commit', () => {
+  // Trazas reales (WSL, 2026-12-27): unos 40 commits en 14 días sin aviso por estas formas.
+  const taskset = "cd '/home/main' && cd '/home/x/wt' && git add -A docs && nice -n 19 taskset -c 4-7 git commit -q -m 'fix: x' > /w/k.log 2>&1; echo \"salida $?\""
+  expect(isCommit(taskset)).toBe(true)
+  expect(commitDir(taskset, '/cwd')).toBe('/home/x/wt')
+  expect(isCommit('taskset -c 0-3 nice -n 19 env CARGO_BUILD_JOBS=4 git commit -m x')).toBe(true)
+  expect(isCommit("cd /w && (nice -n 5 git commit -q -F m.txt > c.log 2>&1; echo $?)")).toBe(true)
+  expect(isBackgroundCommit('(git commit -m x > c.log 2>&1) &')).toBe(true)
+  expect(isCommit("flock '/w/main'/tmp/cola.lock git commit --no-edit")).toBe(true)
+  expect(isCommit("nice sh '/w/main'/tmp/con-hora.sh git commit -m x")).toBe(true)
+  expect(isCommit('taskset -c 0-3 git push')).toBe(false)
+  expect(isCommit('T1=$(git write-tree); git commit-tree $T1 -m tmp')).toBe(false)
+  expect(isCommit('while pgrep -f "git commit -F m.txt"; do sleep 5; done')).toBe(false)
+})
+
 test('un cd separado con ; también marca dónde corrió el commit', () => {
   // Traza real (WSL, 2026-12-03): bash -c 'cd <wt> ; git reset -q ; git add … ; git commit -q -F … > log 2>&1; …'.
   const real = "bash -c 'cd /home/x/wt ; git reset -q ; git add -- a.ts ; git commit -q -F tmp/c.txt > tmp/l.log 2>&1; echo rc=$? ; git log --oneline -1'"

@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.33'
+export const VERSION = '0.7.34'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -509,7 +509,11 @@ const maskQuotes = (code: string): string =>
 // A `-C` or `-c` value may be quoted: maskQuotes blanks it to spaces, so `\S+` alone missed `git -C '<dir>' commit` (2026-12-05).
 // `nohup`, `time` or `flock <lock>` before git still make the commit (2026-12-24); so do `nice`, `VAR=value`
 // and a wrapper script that receives it (`sh lock.sh git commit`), also inside `{ }` or after `then` (2026-12-26).
-const COMMIT_CALL = /(?:^|&&|;|\|\||\n)\s*(?:(?:\{|then|(?:ba|z)?sh\s+(?:'[^']*'|"[^"]*"|[^-\s'"&;|]\S*)|nohup|time|nice(?:\s+-n\s*-?\d+|\s+-\d+)?|[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s'"&;|]*)|flock(?:\s+-\w+(?:\s+\d+)?)*\s+(?:'[^']*'|"[^"]*"|\S+))\s+)*git\s+(?:-[Cc]\s+(?:'[^']*'|"[^"]*"|\S+)\s+)*commit\b([^&;\n]*)/g
+// `taskset`, `env`, `( )` and a word that is only partly quoted (`'<dir>'/x.lock`) also hid it (2026-12-27).
+const WORD = String.raw`(?:'[^']*'|"[^"]*"|[^\s'"&;|])+`
+const COMMIT_CALL = new RegExp(String.raw`(?:^|&&|;|\|\||\n)\s*\(?\s*(?:(?:\{|then|env|(?:ba|z)?sh\s+(?!-)${WORD}|nohup|time|` +
+  String.raw`nice(?:\s+-n\s*-?\d+|\s+-\d+)?|taskset(?:\s+-\w+)*\s+${WORD}|[A-Za-z_]\w*=(?:${WORD})?|` +
+  String.raw`flock(?:\s+-\w+(?:\s+\d+)?)*\s+${WORD})\s+)*git\s+(?:-[Cc]\s+${WORD}\s+)*commit(?![\w-])([^&;\n]*)`, 'g')
 
 /** Whether a Bash command makes a commit (not `git commit --help`, nor a text or a heredoc that names it). */
 /**
