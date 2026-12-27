@@ -243,6 +243,9 @@ test('the commit runs where its git -C or cd points, Git Bash paths included', (
   expect(commitDir('cd /d/a && git fetch -q && cd ../b && git add x && git commit -q -m y', 'D:/r')).toBe('D:/a/../b')
   expect(commitDir('cd /d/a && cd /d/b && git commit -m y', 'D:/r')).toBe('D:/b')
   expect(commitDir('cd /d/a && git commit -m y && cd /d/b', 'D:/r')).toBe('D:/a')
+  // Seen 2026-12-27: a `cd` on a new line was not followed, and the reminder asked for the HEAD of a scratch copy
+  expect(commitDir('cp x /d/a/x; cd /d/a && bun test; git checkout -q x\ncd /d/b && git add -A && git commit -q -m y', 'D:/r')).toBe('D:/b')
+  expect(commitDir('cd /d/a\ngit commit -q -m y', 'D:/r')).toBe('D:/a')
 })
 
 test('a batch ends only after its last spec, and done always deletes the handoff', () => {
