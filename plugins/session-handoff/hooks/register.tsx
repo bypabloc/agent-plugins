@@ -230,7 +230,7 @@ async function staleNote($: EngineInterface, session: string): Promise<string | 
 /** After a `git commit` in Bash, asks for every hash PROGRESS.md of the bound work still lacks, this one included. */
 async function afterCommit<R extends { block?: string }>(
   $: EngineInterface,
-  e: { tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string },
+  e: { tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string; duration_ms?: number },
   result: R,
 ): Promise<R> {
   const command = (e.tool_input as { command?: unknown } | undefined)?.command
@@ -251,9 +251,11 @@ async function afterCommit<R extends { block?: string }>(
     return result
   }
   const now = await $.clock.now().catch(() => Date.now())
+  // The commit is as old as the command: what ran after it (23 min of tests, 2026-12-27) must not make it stale.
+  const started = now - (e.duration_ms ?? 0)
   const dir = commitDir(command, cwd)
   const sha = commitHash(typeof stdout === 'string' ? stdout : '') ??
-    (await headCommit(ioOf($), dir, now))
+    (await headCommit(ioOf($), dir, started))
   const replaced = isAmend(command) ? await ioOf($).git(dir, REPLACED_FORMAT) : ''
   const state = await pending($, e.session_id, sha ? [sha] : [], replaced)
   const text = state && pendingText(state.work, state.missing)
@@ -278,7 +280,7 @@ const limitsOf = (windows: readonly { kind: string; percentUsed: number; resetsA
 /** A status line written too long is named right away, not at the next reinjection; a commit asks for its hash. */
 async function afterTool<R extends { block?: string }>(
   $: EngineInterface,
-  e: { tool_name: string; tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string; agent_id?: string },
+  e: { tool_name: string; tool_input?: unknown; tool_response?: unknown; session_id: string; cwd?: string; agent_id?: string; duration_ms?: number },
   result: R,
 ): Promise<R> {
   if (e.tool_name === 'Bash') return afterCommit($, e, result)

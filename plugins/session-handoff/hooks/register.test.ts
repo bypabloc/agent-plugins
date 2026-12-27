@@ -232,6 +232,19 @@ test('a commit that failed right after a fast-forward does not ask for the HEAD 
   expect(made.block).toContain('b0c1d2e')
 })
 
+test('a commit in a command that then ran for long is asked for; an old HEAD is not', async ($, on) => {
+  // Seen 2026-12-27: `git commit … > log; <tests>` took 1367 s, and the commit from its start was never asked for.
+  const git: Record<string, string> = {}
+  world(on, bound(), git)
+  const run = async (headAgeSeconds: number) => {
+    git['log -1 --format=%h %ct %ce %p'] = `55041bc ${Math.floor(Date.now() / 1000) - headAgeSeconds} dev@example.com a1b2c3d`
+    return (await $.classic.PostToolUse({ tool_name: 'Bash', tool_input: { command: 'git commit -F m.txt > log 2>&1; bun test' },
+      tool_response: { stdout: '' }, tool_use_id: 't11', session_id: SESSION, duration_ms: 1_367_000 } as never)).block // fmt: skip
+  }
+  expect((await run(3600)) ?? '').not.toContain('55041bc') // the commit failed: HEAD is from before the command
+  expect(await run(1360)).toContain('55041bc')
+})
+
 test('a hash left out survives an interruption: the next prompt and the Stop ask for it', async ($, on) => {
   const files = bound()
   world(on, files)
