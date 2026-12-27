@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { badStatusText, BATCH_TEXT, isBackgroundCommit, gapsText, unboundWriteText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
+import { USER_WAIT, badStatusText, BATCH_TEXT, isBackgroundCommit, gapsText, unboundWriteText, blockedForUser, isAmend, withoutReplaced, boundMessage, commitDir, commitHash, freshCommit, DEFAULT_BLOCK_REASONS, isCommit,
   missingHashes, pendingText, HEADER, MAX_BLOCKS, MAX_WAITS, QUICK_STOP_MS, missing, parseConfig,
   progressFields, PROGRESS_MAX_LINES, sizeText, STALE_MS, staleCheck, stopDecision, tooLong, unboundMessage, WRITE_TEXT } from './handoff' // fmt: skip
 
@@ -111,6 +111,13 @@ test('a quick stop counted after PROGRESS.md changed says so, not "sin cambios"'
 test('an external-wait that waits on the user or names a block asks once to find a way around it', () => {
   // Seen 2026-12-05: `Phase: external-wait (verificación en dev bloqueada por DOMAIN de test …)` sat 2.5 h; a new
   // session solved it alone in minutes with a separate worktree.
+  // Seen 2026-12-27: a deploy already confirmed was pushed three times in 3 min as if it waited on the user
+  for (const note of ['60433: deploy de 91f8f88c, confirmado 09:11', 'PR 187 aprobado, en merge', 'orden decidida; corre el lote']) {
+    expect(USER_WAIT.test(note)).toBe(false)
+  }
+  for (const note of ['espera confirmación', 'falta que confirme', 'por aprobar', 'por decidir', 'que alguien lo apruebe']) {
+    expect(USER_WAIT.test(note)).toBe(true)
+  }
   for (const note of ['verificación en dev bloqueada por DOMAIN de test', 'el usuario revisa el artifact', 'espera decisión']) {
     const text = `Status: in-progress\nPhase: external-wait (${note})\nNext step: verificar en dev\n`
     const first = stopDecision(text, null, 'w', defaults)
