@@ -104,7 +104,7 @@ function codexWindows(rollout) {
 }
 
 // hooks/handoff.ts
-var VERSION = "0.7.34";
+var VERSION = "0.7.35";
 var FILES = ["PROGRESS.md", "DECISIONS.md", "NOTES.md"];
 var PHASES = ["implementation", "verification", "integration", "external-wait", "closing"];
 var LINE_MAX = 120;
@@ -358,7 +358,7 @@ var MAX_WAITS = 3;
 function recheckText(work, step) {
   return `[session-handoff] ${work} lleva ${MAX_WAITS} paradas en external-wait sin cambios en PROGRESS.md. Antes de ` + "volver a parar, comprueba ahora que la espera sigue en pie: que la corrida siga viva (su PID o su candado), que " + "el check siga pendiente, que el aviso esperado no haya llegado ya. Si se resolvió, sigue con: " + `${step}. Si sigue, anota en PROGRESS.md qué comprobaste y a qué hora.`;
 }
-var USER_WAIT = /usuari|\buser\b|decisi|decid|aprob|aprueb|confirm|bloquead|\bblocked\b|permiso/i;
+var USER_WAIT = /usuari|\buser\b|decisi|decid(?!id)|aprob(?!ad)|aprueb|confirm(?!ad)|bloquead|\bblocked\b|permiso/i;
 function aroundText(work, note) {
   return `[session-handoff] ${work} quedó en external-wait por «${note.slice(0, 120)}». external-wait es para algo que ` + "llega solo (un check, un merge, una tarea en segundo plano), no para una decisión del usuario ni un bloqueo. " + "Antes de parar, busca otra vía que no lo necesite (un worktree o un entorno aparte, otra spec del lote) y sigue. " + "Si no hay ninguna, pon `Status: blocked — <categoría>: <motivo>`. Si la espera es real, para de nuevo.";
 }

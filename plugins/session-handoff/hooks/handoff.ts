@@ -7,7 +7,7 @@ import type { HandoffConfig, WorkStatus } from '../types'
 import { type LimitConfig, parseLimitConfig } from './limits'
 
 /** The plugin version; equal to `.claude-plugin/plugin.json` (checked on every release). Each log line carries it. */
-export const VERSION = '0.7.34'
+export const VERSION = '0.7.35'
 
 export const FILES =['PROGRESS.md', 'DECISIONS.md', 'NOTES.md'] as const
 export const PHASES = ['implementation', 'verification', 'integration', 'external-wait', 'closing'] as const
@@ -434,8 +434,9 @@ export function recheckText(work: string, step: string): string {
 /**
  * A wait note that waits on the user or on a block is no external wait: nothing arrives on its own (seen 2026-12-05,
  * `external-wait (verificación … bloqueada por DOMAIN …)` stood 2.5 h; another session found a way around it alone).
+ * «confirmado», «aprobado» or «decidido» is already settled: it waits on nobody (2026-12-27).
  */
-export const USER_WAIT = /usuari|\buser\b|decisi|decid|aprob|aprueb|confirm|bloquead|\bblocked\b|permiso/i
+export const USER_WAIT = /usuari|\buser\b|decisi|decid(?!id)|aprob(?!ad)|aprueb|confirm(?!ad)|bloquead|\bblocked\b|permiso/i
 
 export function aroundText(work: string, note: string): string {
   return (
