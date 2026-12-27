@@ -172,6 +172,20 @@ def test_sed_inplace_follows_an_absolute_cd(repo, monkeypatch, command: str, exp
     assert decide(_expand(command, repo), repo, repo, monkeypatch) == expected
 
 
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("sed -i 's/a/b/' tmp/seeds.ts 2>/dev/null; cat tmp/seeds.ts", "pass"),
+        ("sed -i 's/a/b/' src/app.py 2>/dev/null", "block"),
+        ("sed -i 's/a/b/' tmp/seeds.ts src/app.py 2>/dev/null", "block"),
+        ("sed -i 's/a/b/' tmp/seeds.ts 2>src/app.py", "block"),
+    ],
+)
+def test_sed_inplace_ignores_dev_null(repo, monkeypatch, command: str, expected: str) -> None:
+    # Visto en una sesión de Claude Code en WSL (2026-12-26): /dev/null contaba como un archivo editado
+    assert decide(command, repo, repo, monkeypatch) == expected
+
+
 SCRATCH = "/tmp/claude-1000/s/1/scratchpad"
 
 
